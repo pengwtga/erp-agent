@@ -1,0 +1,158 @@
+"""Dependency-free mock ERP HTTP server (stdlib only)."""
+import json
+import os
+import sqlite3
+import sys
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+try:
+    from . import db
+except ImportError:  # allow `python mock_erp/server.py`
+    import db
+
+DB_PATH = "erp.db"
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def _send(self, code, payload):
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _conn(self):
+        return db.connect(DB_PATH)
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = parse_qs(u.query)
+        conn = self._conn()
+        try:
+            if u.path == "/health":
+                return self._send(200, {"ok": True})
+            if u.path == "/inventory/alerts":
+                rows = conn.execute(
+                    "SELECT i.part_id, i.supplier_id, i.qty, p.safety_stock, p.name "
+                    "FROM inventory i JOIN parts p ON p.id = i.part_id "
+                    "WHERE i.qty < p.safety_stock ORDER BY i.part_id").fetchall()
+                return self._send(200, [dict(r) for r in rows])
+            if u.path.startswith("/inventory/"):
+                pid = u.path.split("/")[2]
+                rows = conn.execute(
+                    "SELECT i.part_id, i.supplier_id, i.qty, p.safety_stock "
+                    "FROM inventory i JOIN parts p ON p.id = i.part_id WHERE i.part_id = ?",
+                    (pid,)).fetchall()
+                if not rows:
+                    return self._send(404, {"error": "inventory not found"})
+                return self._send(200, [dict(r) for r in rows])
+            if u.path.startswith("/suppliers/"):
+                sid = u.path.split("/")[2]
+                row = conn.execute("SELECT * FROM suppliers WHERE id = ?", (sid,)).fetchone()
+                return self._send(200, dict(row)) if row else self._send(404, {"error": "supplier not found"})
+            if u.path.startswith("/parts/"):
+                pid = u.path.split("/")[2]
+                row = conn.execute("SELECT * FROM parts WHERE id = ?", (pid,)).fetchone()
+                return self._send(200, dict(row)) if row else self._send(404, {"error": "part not found"})
+            if u.path == "/prices":
+                pid = (q.get("part_id") or [""])[0]
+                sid = (q.get("supplier_id") or [""])[0]
+                row = conn.execute("SELECT * FROM prices WHERE part_id = ? AND supplier_id = ?",
+                                   (pid, sid)).fetchone()
+                return self._send(200, dict(row)) if row else self._send(404, {"error": "price not found"})
+            if u.path.startswith("/purchase_orders/"):
+                oid = u.path.split("/")[2]
+                row = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (oid,)).fetchone()
+                return self._send(200, dict(row)) if row else self._send(404, {"error": "order not found"})
+            return self._send(404, {"error": "not found"})
+        finally:
+            conn.close()
+
+    def do_POST(self):
+        u = urlparse(self.path)
+        length = int(self.headers.get("Content-Length") or 0)
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+        except json.JSONDecodeError:
+            return self._send(400, {"error": "invalid json"})
+        conn = self._conn()
+        try:
+            if u.path == "/purchase_orders":
+                return self._create_order(conn, body)
+            if u.path.endswith("/cancel") and u.path.startswith("/purchase_orders/"):
+                oid = u.path.split("/")[2]
+                row = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (oid,)).fetchone()
+                if not row:
+                    return self._send(404, {"error": "order not found"})
+                if row["status"] != "created":
+                    return self._send(409, {"error": "order not cancellable", "status": row["status"]})
+                conn.execute("UPDATE purchase_orders SET status = 'cancelled' WHERE id = ?", (oid,))
+                conn.execute("INSERT INTO audit VALUES (NULL, ?, 'cancel_order', ?, 'ok')",
+                             (now(), json.dumps({"order_id": int(oid)})))
+                conn.commit()
+                return self._send(200, {"id": int(oid), "status": "cancelled"})
+            return self._send(404, {"error": "not found"})
+        finally:
+            conn.close()
+
+    def _create_order(self, conn, body):
+        part_id = body.get("part_id")
+        supplier_id = body.get("supplier_id")
+        qty = body.get("qty")
+        approval_id = body.get("approval_id") or ""
+        if not approval_id:
+            return self._send(403, {"error": "approval_id required"})
+        if not isinstance(qty, int) or qty < 1:
+            return self._send(422, {"error": "qty must be a positive integer"})
+        supplier = conn.execute("SELECT * FROM suppliers WHERE id = ?", (supplier_id,)).fetchone()
+        if not supplier:
+            return self._send(404, {"error": "supplier not found"})
+        if supplier["status"] != "active":
+            return self._send(409, {"error": "supplier inactive"})
+        part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
+        if not part:
+            return self._send(404, {"error": "part not found"})
+        price = conn.execute("SELECT unit_price FROM prices WHERE part_id = ? AND supplier_id = ?",
+                             (part_id, supplier_id)).fetchone()
+        if not price:
+            return self._send(409, {"error": "no price for supplier/part"})
+        existing = conn.execute("SELECT * FROM purchase_orders WHERE approval_id = ?",
+                                (approval_id,)).fetchone()
+        if existing:
+            return self._send(200, {**dict(existing), "idempotent": True})
+        cur = conn.execute(
+            "INSERT INTO purchase_orders (part_id, supplier_id, qty, unit_price, status, approval_id, created_at) "
+            "VALUES (?, ?, ?, ?, 'created', ?, ?)",
+            (part_id, supplier_id, qty, price["unit_price"], approval_id, now()))
+        oid = cur.lastrowid
+        conn.execute("INSERT INTO audit VALUES (NULL, ?, 'create_order', ?, 'ok')",
+                     (now(), json.dumps({"order_id": oid, "approval_id": approval_id})))
+        conn.commit()
+        row = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (oid,)).fetchone()
+        return self._send(201, dict(row))
+
+
+def main():
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8901
+    if len(sys.argv) > 2:
+        global DB_PATH
+        DB_PATH = sys.argv[2]
+    if not os.path.exists(DB_PATH):
+        db.reset(DB_PATH)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print("mock ERP on http://127.0.0.1:%d (db=%s)" % (port, DB_PATH), flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

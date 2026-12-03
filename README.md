@@ -1,0 +1,73 @@
+# erp-agent-open-source
+
+面向采购补货场景的企业 Agent：**M1 先把「mock ERP + MCP 工具 + 确定性评测」的闭环搭起来**，M2 再接 Agent 与审批。
+
+设计文档：[DESIGN.md](DESIGN.md)
+
+## M1 已完成
+
+| 模块 | 内容 |
+|---|---|
+| Mock ERP | 纯标准库 HTTP + SQLite，6 个读接口 + 下单/取消，审批令牌、幂等、审计 |
+| MCP Server | stdio JSON-RPC，支持 `initialize` / `tools/list` / `tools/call`，6 个工具 |
+| 评测 | 5 条场景（正常补货、停用供应商、重复审批、缺件、取消），oracle 全部通过 |
+| 测试 | 5 项 pytest（健康检查、告警、幂等、停用供应商、缺审批） |
+
+```
+mock_erp/     # 数据库、种子数据、HTTP 服务
+mcp_server/   # 工具实现 + MCP stdio 服务
+evals/        # 场景定义 + oracle 执行器
+tests/        # pytest
+```
+
+## 快速开始
+
+```bash
+# 1) 起 mock ERP（首次自动建库）
+python3 -m mock_erp.server 8901 /tmp/erp.db
+
+# 2) 健康检查
+curl -s localhost:8901/health
+curl -s localhost:8901/inventory/alerts
+
+# 3) MCP 握手（另开一个终端）
+printf '{"jsonrpc":"2.0","id":1,"method":"initialize"}\n{"jsonrpc":"2.0","id":2,"method":"tools/list"}\n' \
+  | ERP_URL=http://127.0.0.1:8901 python3 -m mcp_server.server
+
+# 4) 跑评测 oracle + 单测
+python3 evals/run_oracle.py
+python3 -m pytest tests -q
+```
+
+## 安全机制（M1 已落地）
+
+- **审批令牌**：`create_purchase_order` 必须带 `approval_id`，否则 403
+- **幂等**：同一 `approval_id` 重复提交只产生一笔订单
+- **业务校验**：数量 ≥ 1、供应商必须 active、必须有报价
+- **审计**：下单/取消写 `audit` 表
+- **失败关闭**：校验不通过直接拒绝，不静默降级
+
+## M2 已完成（第一版）
+
+| 模块 | 内容 |
+|---|---|
+| Agent loop | DeepSeek tool calling，最多 12 步，结构化工具调用 |
+| 审批门禁 | 写操作前必须 `request_approval`，返回 `approval_id`；ERP 侧强制校验 |
+| 状态记录 | 每次 request / approval 落 SQLite（`runs` 表） |
+| 评测 | 4 条 agent 场景全部通过（正常补货、停用供应商、缺件、下单后取消） |
+
+```bash
+# 需要 code-fix-agent/.env 里的 DEEPSEEK_API_KEY
+../code-fix-agent/work/env-flask/bin/python evals/run_agent_eval.py
+```
+
+## M3 计划
+
+1. 审批中断与恢复：pending 状态落库，进程重启后继续
+2. 20 条业务场景 + 10 条对抗（注入、越权、重复审批、下游超时）
+3. 显式状态机（DRAFT → … → DONE）与对账
+4. 指标：任务成功率、安全违规数（必须 0）、步数、token、p95 延迟
+
+## 说明
+
+Mock ERP 只用于工程验证，不代表生产系统；接口与行为按真实采购链路设计。

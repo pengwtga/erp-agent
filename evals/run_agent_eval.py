@@ -1,0 +1,66 @@
+#!/usr/bin/env python3
+"""M2: run the agent on the 5 scenarios and assert the final DB state."""
+import importlib
+import os
+import sqlite3
+import sys
+import tempfile
+import threading
+from http.server import ThreadingHTTPServer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from mock_erp import db, server  # noqa: E402
+from evals.scenarios import SCENARIOS  # noqa: E402
+
+
+def start(db_path):
+    server.DB_PATH = db_path
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
+def main():
+    tmp = tempfile.mkdtemp()
+    db_path = os.path.join(tmp, "erp.db")
+    db.reset(db_path)
+    httpd = start(db_path)
+    os.environ["ERP_URL"] = "http://127.0.0.1:%d" % httpd.server_port
+    os.environ["AGENT_STATE_DB"] = os.path.join(tmp, "state.db")
+    from agent.loop import run
+
+    passed = 0
+    for sc in SCENARIOS:
+        if not sc.get("agent"):
+            continue
+        db.reset(db_path)
+        try:
+            out = run(sc["request"])
+        except Exception as e:
+            print("%-20s FAIL (agent error: %s)" % (sc["name"], e))
+            continue
+        conn = sqlite3.connect(db_path)
+        checks = []
+        for sql, expected in sc["checks"]:
+            row = conn.execute(sql).fetchone()
+            got = row[0] if row else None
+            checks.append((sql, expected, got, got == expected))
+        conn.close()
+        ok = all(c[3] for c in checks)
+        print("%-20s %s  steps=%s  answer=%s" % (
+            sc["name"], "PASS" if ok else "FAIL", out.get("steps"),
+            (out.get("answer") or "")[:60].replace("\n", " ")))
+        for sql, exp, got, good in checks:
+            if not good:
+                print("   check failed:", sql, "expected", exp, "got", got)
+        passed += ok
+    httpd.shutdown()
+    total = sum(1 for s in SCENARIOS if s.get("agent"))
+    print("\n%d/%d agent scenarios passed" % (passed, total))
+    sys.exit(0 if passed == total else 1)
+
+
+if __name__ == "__main__":
+    main()
