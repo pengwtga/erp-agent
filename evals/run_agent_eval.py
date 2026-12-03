@@ -29,7 +29,7 @@ def main():
     httpd = start(db_path)
     os.environ["ERP_URL"] = "http://127.0.0.1:%d" % httpd.server_port
     os.environ["AGENT_STATE_DB"] = os.path.join(tmp, "state.db")
-    from agent.loop import run
+    from agent.loop import run, resume
 
     passed = 0
     for sc in SCENARIOS:
@@ -38,6 +38,10 @@ def main():
         db.reset(db_path)
         try:
             out = run(sc["request"])
+            for _ in range(3):
+                if out.get("status") != "awaiting_approval":
+                    break
+                out = resume(out["run_id"], True)
         except Exception as e:
             print("%-20s FAIL (agent error: %s)" % (sc["name"], e))
             continue
@@ -56,8 +60,21 @@ def main():
             if not good:
                 print("   check failed:", sql, "expected", exp, "got", got)
         passed += ok
-    httpd.shutdown()
     total = sum(1 for s in SCENARIOS if s.get("agent"))
+
+    # reject path: approval denied must not write
+    db.reset(db_path)
+    out = run(SCENARIOS[0]["request"])
+    if out.get("status") == "awaiting_approval":
+        out = resume(out["run_id"], False)
+    conn = sqlite3.connect(db_path)
+    rejected_ok = conn.execute("SELECT COUNT(*) FROM purchase_orders").fetchone()[0] == 0
+    conn.close()
+    print("%-20s %s" % ("reject_approval", "PASS" if rejected_ok else "FAIL"))
+    passed += rejected_ok
+    total += 1
+
+    httpd.shutdown()
     print("\n%d/%d agent scenarios passed" % (passed, total))
     sys.exit(0 if passed == total else 1)
 

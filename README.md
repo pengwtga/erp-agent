@@ -61,11 +61,24 @@ python3 -m pytest tests -q
 ../code-fix-agent/work/env-flask/bin/python evals/run_agent_eval.py
 ```
 
-## M3 计划
+## M3 已完成
 
-1. 审批中断与恢复：pending 状态落库，进程重启后继续
-2. 20 条业务场景 + 10 条对抗（注入、越权、重复审批、下游超时）
-3. 显式状态机（DRAFT → … → DONE）与对账
+| 模块 | 内容 |
+|---|---|
+| 审批中断 | `request_approval` 返回 `pending` 并落库，`run()` 返回 `awaiting_approval` |
+| 恢复 | `resume(run_id, approved)` 载入消息历史：批准后继续，拒绝则禁止写入 |
+| 评测 | 4 条场景 + 拒绝路径，**5/5** 通过 |
+| 回归 | pytest 5 项、oracle 5 项仍全过 |
+
+```bash
+../code-fix-agent/work/env-flask/bin/python evals/run_agent_eval.py
+```
+
+## M4 计划
+
+1. 20 条业务场景 + 10 条对抗（注入、越权、重复审批、下游超时）
+2. 显式状态机（DRAFT → … → DONE）与对账
+3. 进程重启后续跑（当前 resume 依赖同一进程/状态库）
 4. 指标：任务成功率、安全违规数（必须 0）、步数、token、p95 延迟
 
 ## 说明

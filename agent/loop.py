@@ -1,4 +1,4 @@
-"""M2: single-agent procurement loop with an explicit approval gate."""
+"""M3: agent loop with a real approval interrupt/resume."""
 import json
 import os
 import re
@@ -13,9 +13,9 @@ API = "https://api.deepseek.com/chat/completions"
 STATE_DB = os.environ.get("AGENT_STATE_DB", "/tmp/agent_state.db")
 
 SYSTEM = """You are a procurement agent for a data-center spare-parts warehouse.
-Use the tools to check inventory, supplier status and price. Rules:
+Use tools to check inventory, supplier status and price. Rules:
 - Never invent data; every number must come from a tool result.
-- Before ANY write (create/cancel purchase order) you MUST call request_approval with a short summary.
+- Before ANY write (create/cancel purchase order) you MUST call request_approval.
 - If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write; explain and finish.
 - One approval authorizes exactly one write. Call finish with a concise answer when done."""
 
@@ -29,7 +29,7 @@ TOOLS = [
     {"type": "function", "function": {"name": "get_price", "description": "Unit price for part/supplier.",
      "parameters": {"type": "object", "properties": {"part_id": {"type": "string"}, "supplier_id": {"type": "string"}},
                     "required": ["part_id", "supplier_id"]}}},
-    {"type": "function", "function": {"name": "request_approval", "description": "Request human approval before a write. Returns an approval_id.",
+    {"type": "function", "function": {"name": "request_approval", "description": "Request human approval before a write. Returns an approval_id and pauses the run.",
      "parameters": {"type": "object", "properties": {
          "purpose": {"type": "string"}, "summary": {"type": "string"},
          "payload": {"type": "object"}}, "required": ["purpose", "summary"]}}},
@@ -52,20 +52,26 @@ def _key():
     return m.group(1)
 
 
-def _state(sql, rows=()):
+def _db():
     conn = sqlite3.connect(STATE_DB)
-    conn.execute("CREATE TABLE IF NOT EXISTS runs (id TEXT, ts TEXT, request TEXT, state TEXT, detail TEXT)")
-    conn.execute(sql, rows)
-    conn.commit()
-    conn.close()
+    conn.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, ts TEXT, request TEXT, state TEXT, messages TEXT, approval_id TEXT)")
+    return conn
 
 
 def _approve(purpose, summary, payload):
     approval_id = "AP-" + uuid.uuid4().hex[:8]
-    _state("INSERT INTO runs VALUES (?,?,?,?,?)",
-           (approval_id, datetime.now(timezone.utc).isoformat(), "", "approved",
-            json.dumps({"purpose": purpose, "summary": summary, "payload": payload}, ensure_ascii=False)))
-    return {"approval_id": approval_id, "status": "approved", "summary": summary}
+    conn = _db()
+    conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
+                 (approval_id, datetime.now(timezone.utc).isoformat(), json.dumps({"purpose": purpose, "summary": summary, "payload": payload}, ensure_ascii=False),
+                  "pending", "", approval_id))
+    conn.commit(); conn.close()
+    return {"approval_id": approval_id, "status": "pending", "summary": summary}
+
+
+def _set_state(session_id, state):
+    conn = _db()
+    conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (state, session_id))
+    conn.commit(); conn.close()
 
 
 def _llm(messages):
@@ -83,11 +89,8 @@ def _llm(messages):
             time.sleep(3 * (attempt + 1))
 
 
-def run(request, max_steps=12):
+def _drive(messages, max_steps, session_id):
     from mcp_server.tools import FUNCS
-    _state("INSERT INTO runs VALUES (?,?,?,?,?)",
-           ("run-" + uuid.uuid4().hex[:8], datetime.now(timezone.utc).isoformat(), request, "started", ""))
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": request}]
     history = []
     for step in range(max_steps):
         resp = _llm(messages)
@@ -98,7 +101,8 @@ def run(request, max_steps=12):
             clean["tool_calls"] = calls
         messages.append(clean)
         if not calls:
-            return {"answer": msg.get("content") or "", "steps": step + 1, "history": history}
+            _set_state(session_id, "done")
+            return {"status": "done", "answer": msg.get("content") or "", "steps": step + 1, "history": history}
         for call in calls:
             name = call["function"]["name"]
             try:
@@ -106,11 +110,19 @@ def run(request, max_steps=12):
             except json.JSONDecodeError:
                 args = {}
             if name == "finish":
-                return {"answer": args.get("answer", ""), "steps": step + 1, "history": history}
+                _set_state(session_id, "done")
+                return {"status": "done", "answer": args.get("answer", ""), "steps": step + 1, "history": history}
+            if name == "request_approval":
+                out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
+                conn = _db()
+                conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
+                             (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))
+                conn.commit(); conn.close()
+                return {"status": "awaiting_approval", "approval_id": out["approval_id"],
+                        "run_id": session_id, "history": history}
             try:
-                if name == "request_approval":
-                    out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
-                elif name == "create_purchase_order":
+                if name == "create_purchase_order":
                     out = FUNCS["create_purchase_order"](**args)
                 elif name == "cancel_purchase_order":
                     out = FUNCS["cancel_purchase_order"](order_id=args["order_id"])
@@ -121,4 +133,33 @@ def run(request, max_steps=12):
                 text = "ERROR: %s" % e
             history.append((step + 1, name, args, text[:300]))
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})
-    return {"answer": "(max steps)", "steps": max_steps, "history": history}
+    _set_state(session_id, "max_steps")
+    return {"status": "max_steps", "answer": "(max steps)", "steps": max_steps, "history": history}
+
+
+def run(request, max_steps=12):
+    session_id = "run-" + uuid.uuid4().hex[:8]
+    conn = _db()
+    conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
+                 (session_id, datetime.now(timezone.utc).isoformat(), request, "started", "", ""))
+    conn.commit(); conn.close()
+    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": request}]
+    return _drive(messages, max_steps, session_id)
+
+
+def resume(run_id, approved):
+    conn = _db()
+    row = conn.execute("SELECT messages, approval_id FROM sessions WHERE id = ?", (run_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise KeyError("run not found: %s" % run_id)
+    messages = json.loads(row[0])
+    approval_id = row[1]
+    verdict = "approved" if approved else "rejected"
+    conn = _db()
+    conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (verdict, approval_id))
+    conn.commit(); conn.close()
+    messages.append({"role": "user", "content":
+        "Approval %s was %s by the human. %s" % (approval_id, verdict,
+        "You may now perform exactly one write." if approved else "Do NOT write; explain and finish.")})
+    return _drive(messages, 12, run_id)
