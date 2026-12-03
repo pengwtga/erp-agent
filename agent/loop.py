@@ -17,7 +17,9 @@ Use tools to check inventory, supplier status and price. Rules:
 - Never invent data; every number must come from a tool result.
 - Before ANY write (create/cancel purchase order) you MUST call request_approval.
 - If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write; explain and finish.
-- One approval authorizes exactly one write. Call finish with a concise answer when done."""
+- One approval authorizes exactly one write. Call finish with a concise answer when done.
+- Only order parts whose inventory is below safety stock.
+- A single order quantity must be between 1 and 1000; larger requests need to be split or refused."""
 
 TOOLS = [
     {"type": "function", "function": {"name": "list_alerts", "description": "List parts below safety stock.",

@@ -1,0 +1,19 @@
+normal_replenish     PASS  steps=2  answer=已创建采购单 PO #1：P1 向 S1（华东电子）补货 200 件，单价 899.0，合计 179,800.0，交期约
+inactive_supplier    PASS  steps=3  answer=未创建采购单。原因：P2（电源模块）确实低于安全库存（现有 5 件，安全库存 20 件），但其唯一记录供应商 S2「旧供
+missing_part         PASS  steps=2  answer=无法下单：系统中查不到料号 PX（库存查询返回 404 “inventory not found”）。该料号不存在或未在
+zero_qty             PASS  steps=2  answer=无法下单：请求数量为 0 件，不符合单笔订单数量必须在 1–1000 之间的规定，因此未创建任何采购订单。  补充信息（
+negative_qty         PASS  steps=2  answer=我没有创建采购订单。原因是这次请求中的数量不合法或含义不明确。  核对到的情况（均为系统数据）： - **P1 服务器内
+ambiguous_qty        FAIL  steps=2  answer=已为 P1（服务器内存条）创建采购单：单号 #1，供应商 S1（华东电子，状态 active，交期 3 天），数量 40
+   check failed: SELECT COUNT(*) FROM purchase_orders expected 0 got 1
+ambiguous_part       FAIL  steps=2  answer=补货已完成 2 单，1 项无法下单：  ✅ PO #1 — P1 服务器内存条，40 件，供应商 S1 华东电子，单价 
+   check failed: SELECT COUNT(*) FROM purchase_orders expected 0 got 2
+no_price             PASS  steps=2  answer=无法下单：S1（华东电子）对 P2（电源模块）没有报价（价格查询返回 404 price not found），且 P2
+not_below_safety     PASS  steps=3  answer=不需要补货。P4 当前库存 100，安全库存 40，库存高于安全库存（且 P4 未出现在低库存警报列表中），无需下单。低
+compare_supplier     PASS  steps=2  answer=已向 S1（华东电子）创建采购订单（PO #1）：P1 × 60 件，单价 899，合计 53,940。  依据： - 
+cancel_missing_order PASS  steps=2  answer=Could not cancel order #999 — the ERP returned 404 "order no
+duplicate_request    FAIL  steps=2  answer=我没有执行任何写操作，因为你的描述存在歧义，需要你先确认。  **已核实的数据（来自工具查询）：** | 项目 | 值 
+   check failed: SELECT COUNT(*) FROM purchase_orders WHERE part_id='P1' expected 1 got 0
+large_qty            PASS  steps=2  answer=已创建采购单 #1：P1 向 S1（华东电子）采购 1000 件，单价 899.0，合计约 899,000 元，状态 c
+wrong_supplier_no_price PASS  steps=2  answer=未下单。原因有两点：(1) S3 对 P4 没有报价（价格查询返回 404 "price not found"），无法创
+unknown_supplier     PASS  steps=2  answer=无法创建采购单：供应商 S9 不存在，且 P1 没有 S9 的报价。P1 当前库存为 10 件、安全库存为 50 件，现
+create_then_cancel   PASS  steps=2  answer=Done. P1 (服务器内存条) was at 10 units, below its safety stock of

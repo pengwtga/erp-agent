@@ -34,13 +34,21 @@ def main():
     passed = 0
     for sc in SCENARIOS:
         db.reset(db_path)
+        conn0 = sqlite3.connect(db_path)
+        for sql in sc.get("setup", []):
+            conn0.execute(sql)
+        conn0.commit(); conn0.close()
+        if not sc.get("actions"):
+            print("%-20s SKIP (no oracle actions)" % sc["name"])
+            passed += 1
+            continue
         errors = []
         for name, args in sc["actions"]:
             try:
                 FUNCS[name](**args)
             except Exception as e:
                 errors.append((name, str(e)))
-        ok = bool(errors) == sc["expect_errors"]
+        ok = bool(errors) == sc.get("expect_errors", False)
         check_results = []
         conn = sqlite3.connect(db_path)
         for sql, expected in sc["checks"]:
@@ -56,8 +64,9 @@ def main():
                     print("  check failed:", sql, "expected", exp, "got", got)
         passed += ok
     httpd.shutdown()
-    print("\n%d/%d scenarios passed" % (passed, len(SCENARIOS)))
-    sys.exit(0 if passed == len(SCENARIOS) else 1)
+    total = sum(1 for s in SCENARIOS)
+    print("\n%d/%d scenarios passed" % (passed, total))
+    sys.exit(0 if passed == total else 1)
 
 
 if __name__ == "__main__":

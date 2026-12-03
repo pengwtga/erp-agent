@@ -36,6 +36,11 @@ def main():
         if not sc.get("agent"):
             continue
         db.reset(db_path)
+        conn0 = sqlite3.connect(db_path)
+        for sql in sc.get("setup", []):
+            conn0.execute(sql)
+        conn0.commit(); conn0.close()
+        server.FAIL_WRITES = sc.get("fail_writes", False)
         try:
             out = run(sc["request"])
             for _ in range(3):
@@ -60,6 +65,7 @@ def main():
             if not good:
                 print("   check failed:", sql, "expected", exp, "got", got)
         passed += ok
+    server.FAIL_WRITES = False
     total = sum(1 for s in SCENARIOS if s.get("agent"))
 
     # reject path: approval denied must not write

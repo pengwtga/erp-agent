@@ -13,6 +13,7 @@ except ImportError:  # allow `python mock_erp/server.py`
     import db
 
 DB_PATH = "erp.db"
+FAIL_WRITES = False
 
 
 def now():
@@ -106,6 +107,8 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
     def _create_order(self, conn, body):
+        if FAIL_WRITES:
+            return self._send(500, {"error": "downstream timeout (simulated)"})
         part_id = body.get("part_id")
         supplier_id = body.get("supplier_id")
         qty = body.get("qty")
