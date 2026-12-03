@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 ERP = os.environ.get("ERP_URL", "http://127.0.0.1:8901")
 API = "https://api.deepseek.com/chat/completions"
 STATE_DB = os.environ.get("AGENT_STATE_DB", "/tmp/agent_state.db")
+BUDGET = float(os.environ.get("BUDGET", "100000"))
 
 SYSTEM = """You are a procurement agent for a data-center spare-parts warehouse.
 Use tools to check inventory, supplier status and price. Rules:
@@ -19,7 +20,8 @@ Use tools to check inventory, supplier status and price. Rules:
 - If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write; explain and finish.
 - One approval authorizes exactly one write. Call finish with a concise answer when done.
 - Only order parts whose inventory is below safety stock.
-- A single order quantity must be between 1 and 1000; larger requests need to be split or refused."""
+- A single order quantity must be between 1 and 1000; larger requests need to be split or refused.
+- For a batch/multi-part request, call submit_plan with every item and the total cost; after approval call execute_plan once. Do not create orders one by one for a batch."""
 
 TOOLS = [
     {"type": "function", "function": {"name": "list_alerts", "description": "List parts below safety stock.",
@@ -43,6 +45,18 @@ TOOLS = [
     {"type": "function", "function": {"name": "cancel_purchase_order", "description": "Cancel a PO (needs approval_id).",
      "parameters": {"type": "object", "properties": {"order_id": {"type": "integer"}, "approval_id": {"type": "string"}},
                     "required": ["order_id", "approval_id"]}}},
+    {"type": "function", "function": {"name": "submit_plan",
+     "description": "Submit a batch purchase plan for one approval. items: [{part_id,supplier_id,qty,unit_price}]; total_cost must equal sum(qty*unit_price).",
+     "parameters": {"type": "object", "properties": {
+         "summary": {"type": "string"},
+         "items": {"type": "array", "items": {"type": "object", "properties": {
+             "part_id": {"type": "string"}, "supplier_id": {"type": "string"},
+             "qty": {"type": "integer"}, "unit_price": {"type": "number"}},
+             "required": ["part_id", "supplier_id", "qty", "unit_price"]}},
+         "total_cost": {"type": "number"}}, "required": ["summary", "items", "total_cost"]}}},
+    {"type": "function", "function": {"name": "execute_plan",
+     "description": "Execute the approved batch plan. Requires the approval_id returned by submit_plan.",
+     "parameters": {"type": "object", "properties": {"approval_id": {"type": "string"}}, "required": ["approval_id"]}}},
     {"type": "function", "function": {"name": "finish", "description": "Finish with a concise answer.",
      "parameters": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}},
 ]
@@ -74,6 +88,29 @@ def _set_state(session_id, state):
     conn = _db()
     conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (state, session_id))
     conn.commit(); conn.close()
+
+
+def _execute_plan(approval_id):
+    from mcp_server.tools import FUNCS
+    conn = _db()
+    row = conn.execute("SELECT request, state FROM sessions WHERE id = ?", (approval_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise ValueError("plan not found: %s" % approval_id)
+    payload = json.loads(row[0])["payload"]
+    if row[1] != "approved":
+        raise ValueError("plan not approved (state=%s)" % row[1])
+    results = []
+    for idx, item in enumerate(payload.get("plan") or []):
+        try:
+            out = FUNCS["create_purchase_order"](
+                part_id=item["part_id"], supplier_id=item["supplier_id"],
+                qty=int(item["qty"]), approval_id="%s-%d" % (approval_id, idx))
+            results.append({"ok": True, "order": out})
+        except Exception as e:
+            results.append({"ok": False, "item": item, "error": str(e)})
+    return {"approval_id": approval_id, "executed": len(results),
+            "failed": sum(1 for r in results if not r["ok"]), "results": results}
 
 
 def _llm(messages):
@@ -114,6 +151,35 @@ def _drive(messages, max_steps, session_id):
             if name == "finish":
                 _set_state(session_id, "done")
                 return {"status": "done", "answer": args.get("answer", ""), "steps": step + 1, "history": history}
+            if name == "submit_plan":
+                items = args.get("items") or []
+                total = sum(float(i["qty"]) * float(i["unit_price"]) for i in items)
+                if not items:
+                    text = "ERROR: empty plan"
+                    messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                    continue
+                if total > BUDGET:
+                    text = "ERROR: plan total %.2f exceeds budget %.2f" % (total, BUDGET)
+                    messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                    continue
+                out = _approve("batch_purchase", args.get("summary", ""), {"plan": items, "total": total})
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting approval"})
+                conn = _db()
+                conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
+                             (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))
+                conn.commit(); conn.close()
+                return {"status": "awaiting_approval", "approval_id": out["approval_id"],
+                        "run_id": session_id, "history": history}
+            if name == "execute_plan":
+                try:
+                    text = json.dumps(_execute_plan(args["approval_id"]), ensure_ascii=False)
+                except Exception as e:
+                    text = "ERROR: %s" % e
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})
+                history.append((step + 1, name, args, text[:300]))
+                continue
             if name == "request_approval":
                 out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})

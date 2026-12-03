@@ -90,12 +90,31 @@ python3 -m pytest tests -q
 ../code-fix-agent/work/env-flask/bin/python evals/test_cross_process.py
 ```
 
-## M5 计划
+## M5 已完成（单请求 → 计划执行）
 
-1. 对账（reconciler）：订单创建后校验 ERP 状态
-2. 显式状态机落库 + 状态转移测试
-3. 成本 / 延迟指标
-4. 打包 Docker Compose + CI
+| 能力 | 内容 |
+|---|---|
+| 计划工具 | `submit_plan`（items + total_cost）→ 一次批量审批 |
+| 执行工具 | `execute_plan(approval_id)`：逐笔写入，每笔独立幂等键 |
+| 预算约束 | 计划总额超过 `BUDGET` 直接拒绝，不进入审批 |
+| 评测 | `quarterly_plan`：补齐低库存备件，2 笔订单、总额 37,510 / 预算 100,000，一次审批 |
+
+```
+一次请求
+  → 查全部低库存
+  → 选供应商、算金额
+  → submit_plan（总价校验）
+  → 人工审批（一次）
+  → execute_plan（逐笔写入）
+  → 汇总
+```
+
+## M6 计划
+
+1. 多轮对话：澄清补槽、审批驳回后改方案、事后查询
+2. 对账（reconciler）：订单创建后校验 ERP 状态
+3. 显式状态机落库 + 状态转移测试
+4. 成本 / 延迟指标；Docker Compose + CI
 
 ## 说明
 
