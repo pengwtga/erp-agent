@@ -15,6 +15,7 @@ except ImportError:  # allow `python mock_erp/server.py`
 DB_PATH = "erp.db"
 FAIL_WRITES = False
 FAIL_PART = None
+FAIL_ONCE = set()
 
 
 def now():
@@ -124,6 +125,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "supplier not found"})
         if supplier["status"] != "active":
             return self._send(409, {"error": "supplier inactive"})
+        if FAIL_ONCE and part_id in FAIL_ONCE:
+            FAIL_ONCE.discard(part_id)
+            return self._send(500, {"error": "downstream failure once for %s (simulated)" % part_id})
         if FAIL_PART and part_id == FAIL_PART:
             return self._send(500, {"error": "downstream failure for %s (simulated)" % part_id})
         part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()

@@ -44,14 +44,25 @@ def cancel_purchase_order(order_id):
     return _call("POST", "/purchase_orders/%s/cancel" % order_id, {})
 
 
+SIDE_EFFECTS = {
+    "list_alerts": "read", "get_inventory": "read", "get_supplier": "read", "get_price": "read",
+    "create_purchase_order": "write", "cancel_purchase_order": "write",
+}
+
+
+def _ann(name):
+    read = SIDE_EFFECTS[name] == "read"
+    return {"readOnlyHint": read, "destructiveHint": name == "cancel_purchase_order"}
+
+
 TOOL_DEFS = [
-    {"name": "list_alerts", "description": "List inventory items below safety stock.",
+    {"name": "list_alerts", "description": "List inventory items below safety stock.", "annotations": _ann("list_alerts"),
      "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "get_inventory", "description": "Get inventory rows for a part.",
+    {"name": "get_inventory", "description": "Get inventory rows for a part.", "annotations": _ann("get_inventory"),
      "inputSchema": {"type": "object", "properties": {"part_id": {"type": "string"}}, "required": ["part_id"]}},
-    {"name": "get_supplier", "description": "Get supplier profile.",
+    {"name": "get_supplier", "description": "Get supplier profile.", "annotations": _ann("get_supplier"),
      "inputSchema": {"type": "object", "properties": {"supplier_id": {"type": "string"}}, "required": ["supplier_id"]}},
-    {"name": "get_price", "description": "Get unit price for a part from a supplier.",
+    {"name": "get_price", "description": "Get unit price for a part from a supplier.", "annotations": _ann("get_price"),
      "inputSchema": {"type": "object", "properties": {"part_id": {"type": "string"}, "supplier_id": {"type": "string"}},
                      "required": ["part_id", "supplier_id"]}},
     {"name": "create_purchase_order",
@@ -60,7 +71,7 @@ TOOL_DEFS = [
          "part_id": {"type": "string"}, "supplier_id": {"type": "string"},
          "qty": {"type": "integer"}, "approval_id": {"type": "string"}},
          "required": ["part_id", "supplier_id", "qty", "approval_id"]}},
-    {"name": "cancel_purchase_order", "description": "Cancel a created purchase order.",
+    {"name": "cancel_purchase_order", "description": "Cancel a created purchase order.", "annotations": _ann("cancel_purchase_order"),
      "inputSchema": {"type": "object", "properties": {"order_id": {"type": "integer"}}, "required": ["order_id"]}},
 ]
 

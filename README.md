@@ -136,12 +136,22 @@ python3 evals/run_agent_eval.py normal_replenish,quarterly_plan
 ls logs/runs/            # trace + summary
 ```
 
-## M8 计划
+## M8 已完成（P1/P2）
+
+| 能力 | 实现 |
+|---|---|
+| 显式状态机 | `REQUESTED → PLANNED → AWAITING_APPROVAL → EXECUTING → RECONCILING → DONE/FAILED`，transitions 表落库 |
+| 外层重规划 | 对账失败 → 只为缺失项 `submit_plan` v2；`plan_replan` 场景（失败一次后补单成功） |
+| 权限 | `resume(run_id, approved, role=)`；requester 不能审批，`permission_requester` 场景 0 写入 |
+| 工具注册 | 每个工具标注 read / write / destructive |
+
+评测：**35 条场景（24 业务 + 10 对抗 + 拒绝路径），33 通过**；两条真实失败：`ambiguous_part`（歧义补货）、`cancel_order`（下单后取消的双写任务）。
+
+## M9 计划
 
 1. 多轮对话：澄清补槽、审批驳回后改方案、事后查询
-2. 显式状态机落库 + 状态转移测试
-3. 外层重规划（对账失败 → 只补缺失项）
-4. Docker Compose + CI
+2. 记忆：会话事实 + 跨会话偏好
+3. Docker Compose + CI
 
 ## 说明
 

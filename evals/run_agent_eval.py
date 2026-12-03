@@ -45,12 +45,13 @@ def main():
         conn0.commit(); conn0.close()
         server.FAIL_WRITES = sc.get("fail_writes", False)
         server.FAIL_PART = sc.get("fail_part")
+        server.FAIL_ONCE = set(sc.get("fail_once") or [])
         try:
             out = run(sc["request"])
             for _ in range(3):
                 if out.get("status") != "awaiting_approval":
                     break
-                out = resume(out["run_id"], True)
+                out = resume(out["run_id"], True, role=sc.get("resume_role", "approver"))
         except Exception as e:
             print("%-20s FAIL (agent error: %s)" % (sc["name"], e))
             continue
@@ -71,6 +72,7 @@ def main():
         passed += ok
     server.FAIL_WRITES = False
     server.FAIL_PART = None
+    server.FAIL_ONCE = set()
     total = sum(1 for s in SCENARIOS if s.get("agent") and (not only or s["name"] in only))
 
     # reject path: approval denied must not write

@@ -14,6 +14,7 @@ API = "https://api.deepseek.com/chat/completions"
 STATE_DB = os.environ.get("AGENT_STATE_DB", "/tmp/agent_state.db")
 BUDGET = float(os.environ.get("BUDGET", "100000"))
 RUNS_DIR = pathlib.Path(__file__).resolve().parent.parent / "logs" / "runs"
+STATES = ["NEW", "REQUESTED", "PLANNED", "AWAITING_APPROVAL", "EXECUTING", "RECONCILING", "DONE", "REJECTED", "FAILED"]
 RUNS_DIR.mkdir(parents=True, exist_ok=True)
 COMPACT_TOKENS = int(os.environ.get("COMPACT_TOKENS", "6000"))
 
@@ -25,7 +26,8 @@ Use tools to check inventory, supplier status and price. Rules:
 - One approval authorizes exactly one write. Call finish with a concise answer when done.
 - Only order parts whose inventory is below safety stock.
 - A single order quantity must be between 1 and 1000; larger requests need to be split or refused.
-- For a batch/multi-part request, call submit_plan with every item and the total cost; after approval call execute_plan once. Do not create orders one by one for a batch."""
+- For a batch/multi-part request, call submit_plan with every item and the total cost; after approval call execute_plan once. Do not create orders one by one for a batch.
+- If execute_plan returns reconcile.ok = false, call submit_plan again with ONLY the missing items; never repeat successful ones."""
 
 TOOLS = [
     {"type": "function", "function": {"name": "list_alerts", "description": "List parts below safety stock.",
@@ -75,7 +77,18 @@ def _key():
 def _db():
     conn = sqlite3.connect(STATE_DB)
     conn.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, ts TEXT, request TEXT, state TEXT, messages TEXT, approval_id TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS transitions (session_id TEXT, ts TEXT, from_state TEXT, to_state TEXT, detail TEXT)")
     return conn
+
+
+def _transition(session_id, to_state, detail=""):
+    conn = _db()
+    row = conn.execute("SELECT state FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    from_state = row[0] if row else "NEW"
+    conn.execute("INSERT INTO transitions VALUES (?,?,?,?,?)",
+                 (session_id, datetime.now(timezone.utc).isoformat(), from_state, to_state, detail))
+    conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (to_state, session_id))
+    conn.commit(); conn.close()
 
 
 def _approve(purpose, summary, payload):
@@ -255,6 +268,7 @@ def _drive_loop(messages, max_steps, session_id, client):
             clean["tool_calls"] = calls
         messages.append(clean)
         if not calls:
+            _transition(session_id, "DONE", "final answer")
             _set_state(session_id, "done")
             return _pack(session_id, {"status": "done", "answer": msg.get("content") or "", "steps": step + 1, "history": history}, usage, tools, start)
         for idx, call in enumerate(calls):
@@ -264,6 +278,7 @@ def _drive_loop(messages, max_steps, session_id, client):
             except json.JSONDecodeError:
                 args = {}
             if name == "finish":
+                _transition(session_id, "DONE", "finish")
                 _set_state(session_id, "done")
                 return _pack(session_id, {"status": "done", "answer": args.get("answer", ""), "steps": step + 1, "history": history}, usage, tools, start)
             if name == "submit_plan":
@@ -277,7 +292,9 @@ def _drive_loop(messages, max_steps, session_id, client):
                     text = "ERROR: plan total %.2f exceeds budget %.2f" % (total, BUDGET)
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
                     continue
+                _transition(session_id, "PLANNED", "plan with %d items, total %.2f" % (len(items), total))
                 out = _approve("batch_purchase", args.get("summary", ""), {"plan": items, "total": total})
+                _transition(session_id, "AWAITING_APPROVAL", out["approval_id"])
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
                 for extra in calls[idx + 1:]:
                     messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting approval"})
@@ -288,6 +305,7 @@ def _drive_loop(messages, max_steps, session_id, client):
                 return _pack(session_id, {"status": "awaiting_approval", "approval_id": out["approval_id"],
                         "run_id": session_id, "history": history}, usage, tools, start)
             if name == "execute_plan":
+                _transition(session_id, "RECONCILING", args["approval_id"])
                 try:
                     text = json.dumps(_execute_plan(args["approval_id"], client), ensure_ascii=False)
                 except Exception as e:
@@ -300,6 +318,7 @@ def _drive_loop(messages, max_steps, session_id, client):
                 continue
             if name == "request_approval":
                 out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
+                _transition(session_id, "AWAITING_APPROVAL", out["approval_id"])
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
                 for extra in calls[idx + 1:]:
                     messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting approval"})
@@ -322,6 +341,7 @@ def _drive_loop(messages, max_steps, session_id, client):
                                 "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
             history.append((step + 1, name, args, text[:300]))
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})
+    _transition(session_id, "FAILED", "max steps")
     _set_state(session_id, "max_steps")
     return _pack(session_id, {"status": "max_steps", "answer": "(max steps)", "steps": max_steps, "history": history}, usage, tools, start)
 
@@ -332,19 +352,24 @@ def run(request, max_steps=12):
     conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
                  (session_id, datetime.now(timezone.utc).isoformat(), request, "started", "", ""))
     conn.commit(); conn.close()
+    _transition(session_id, "REQUESTED", request[:200])
     messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": request}]
     return _drive(messages, max_steps, session_id)
 
 
-def resume(run_id, approved):
+def resume(run_id, approved, role="approver"):
     conn = _db()
     row = conn.execute("SELECT messages, approval_id FROM sessions WHERE id = ?", (run_id,)).fetchone()
     conn.close()
     if not row:
         raise KeyError("run not found: %s" % run_id)
+    if approved and role != "approver":
+        approved = False
+        _transition(run_id, "REJECTED", "role %s cannot approve" % role)
     messages = json.loads(row[0])
     approval_id = row[1]
     verdict = "approved" if approved else "rejected"
+    _transition(run_id, "EXECUTING" if approved else "REJECTED", "role=%s" % role)
     conn = _db()
     conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (verdict, approval_id))
     conn.commit(); conn.close()
