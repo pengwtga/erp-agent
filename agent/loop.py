@@ -195,9 +195,28 @@ def _trace(session_id, event):
 
 
 def _pack(session_id, result, usage, tools, start):
-    result["usage"] = usage
-    result["elapsed_s"] = round(time.time() - start, 1)
-    result["tool_calls"] = tools
+    steps = 0
+    tool_calls = 0
+    total_usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    elapsed_ms = 0
+    path = RUNS_DIR / ("%s.jsonl" % session_id)
+    if path.exists():
+        for line in path.read_text().splitlines():
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            elapsed_ms += int(e.get("ms", 0) or 0)
+            if e.get("kind") == "llm":
+                steps += 1
+                total_usage["prompt_tokens"] += int(e.get("prompt_tokens", 0) or 0)
+                total_usage["completion_tokens"] += int(e.get("completion_tokens", 0) or 0)
+            elif e.get("kind") == "tool":
+                tool_calls += 1
+    result["steps"] = steps or result.get("steps", 0)
+    result["tool_calls"] = tool_calls
+    result["usage"] = total_usage
+    result["elapsed_s"] = round(elapsed_ms / 1000.0, 1)
     with open(RUNS_DIR / ("%s.summary.json" % session_id), "w") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
     return result
@@ -208,6 +227,16 @@ def _drive_loop(messages, max_steps, session_id, client):
     usage = {"prompt_tokens": 0, "completion_tokens": 0}
     tools = 0
     start = time.time()
+    segment = uuid.uuid4().hex[:6]
+    trace_path = RUNS_DIR / ("%s.jsonl" % session_id)
+    base = 0
+    if trace_path.exists():
+        for line in trace_path.read_text().splitlines():
+            try:
+                if json.loads(line).get("kind") == "llm":
+                    base += 1
+            except json.JSONDecodeError:
+                pass
     for step in range(max_steps):
         if _estimate_tokens(messages) > COMPACT_TOKENS:
             messages = _compact(messages, session_id)
@@ -216,7 +245,7 @@ def _drive_loop(messages, max_steps, session_id, client):
         u = resp.get("usage") or {}
         usage["prompt_tokens"] += u.get("prompt_tokens", 0)
         usage["completion_tokens"] += u.get("completion_tokens", 0)
-        _trace(session_id, {"step": step + 1, "kind": "llm", "ms": round((time.time() - t0) * 1000),
+        _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "llm", "ms": round((time.time() - t0) * 1000),
                             "prompt_tokens": u.get("prompt_tokens", 0),
                             "completion_tokens": u.get("completion_tokens", 0)})
         msg = resp["choices"][0]["message"]
@@ -265,7 +294,7 @@ def _drive_loop(messages, max_steps, session_id, client):
                     text = "ERROR: %s" % e
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})
                 tools += 1
-                _trace(session_id, {"step": step + 1, "kind": "tool", "tool": name,
+                _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name,
                                     "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
                 history.append((step + 1, name, args, text[:300]))
                 continue
@@ -289,7 +318,7 @@ def _drive_loop(messages, max_steps, session_id, client):
             except Exception as e:
                 text = "ERROR: %s" % e
             tools += 1
-            _trace(session_id, {"step": step + 1, "kind": "tool", "tool": name,
+            _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name,
                                 "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
             history.append((step + 1, name, args, text[:300]))
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})

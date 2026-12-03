@@ -128,7 +128,7 @@ Planning → 审批（Review ①，人）→ Executing → 对账（Review ②�
 | 能力 | 实现 |
 |---|---|
 | **MCP client** | `agent/mcp_client.py`：Agent 通过 `initialize` / `tools/list` / `tools/call` 调工具，不再直接 import 函数 |
-| **可观测** | 每次 run 写 `logs/runs/<session>.jsonl`（每步 LLM/工具耗时、token）和 `.summary.json`（总 token、工具数、耗时） |
+| **可观测** | 每次 run 写 `logs/runs/<session>.jsonl`（每步 LLM/工具耗时、token）和 `.summary.json`（从 trace 聚合：`steps` = LLM 调用数、`tool_calls`、token、耗时；resume 分段不重复计）|
 | **上下文压缩** | 超过 `COMPACT_TOKENS`（默认 6000）时，把中间轮次摘要成 `[Progress summary]`，保留首尾；合成对话 14 → 8 条 |
 
 ```bash
