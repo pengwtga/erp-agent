@@ -5,6 +5,7 @@ import re
 import sqlite3
 import time
 import urllib.request
+import pathlib
 import uuid
 from datetime import datetime, timezone
 
@@ -12,6 +13,9 @@ ERP = os.environ.get("ERP_URL", "http://127.0.0.1:8901")
 API = "https://api.deepseek.com/chat/completions"
 STATE_DB = os.environ.get("AGENT_STATE_DB", "/tmp/agent_state.db")
 BUDGET = float(os.environ.get("BUDGET", "100000"))
+RUNS_DIR = pathlib.Path(__file__).resolve().parent.parent / "logs" / "runs"
+RUNS_DIR.mkdir(parents=True, exist_ok=True)
+COMPACT_TOKENS = int(os.environ.get("COMPACT_TOKENS", "6000"))
 
 SYSTEM = """You are a procurement agent for a data-center spare-parts warehouse.
 Use tools to check inventory, supplier status and price. Rules:
@@ -106,8 +110,7 @@ def _reconcile(plan, results):
     return {"ok": all(d["status"] == "ok" for d in detail), "items": detail}
 
 
-def _execute_plan(approval_id):
-    from mcp_server.tools import FUNCS
+def _execute_plan(approval_id, client):
     conn = _db()
     row = conn.execute("SELECT request, state FROM sessions WHERE id = ?", (approval_id,)).fetchone()
     conn.close()
@@ -119,9 +122,9 @@ def _execute_plan(approval_id):
     results = []
     for idx, item in enumerate(payload.get("plan") or []):
         try:
-            out = FUNCS["create_purchase_order"](
-                part_id=item["part_id"], supplier_id=item["supplier_id"],
-                qty=int(item["qty"]), approval_id="%s-%d" % (approval_id, idx))
+            out = client.call("create_purchase_order", {
+                "part_id": item["part_id"], "supplier_id": item["supplier_id"],
+                "qty": int(item["qty"]), "approval_id": "%s-%d" % (approval_id, idx)})
             results.append({"ok": True, "order": out})
         except Exception as e:
             results.append({"ok": False, "item": item, "error": str(e)})
@@ -129,6 +132,37 @@ def _execute_plan(approval_id):
     return {"approval_id": approval_id, "executed": len(results),
             "failed": sum(1 for r in results if not r["ok"]), "results": results,
             "reconcile": _reconcile(plan, results)}
+
+
+def _estimate_tokens(messages):
+    return sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) // 4
+
+
+def _summarize(transcript):
+    body = json.dumps({"model": "deepseek-flash", "temperature": 0, "max_tokens": 600,
+                       "messages": [{"role": "user", "content":
+                           "Summarize this agent transcript for the agent itself. Keep: facts found "
+                           "(part/supplier/price), decisions, pending approvals, tool errors. "
+                           "Be concise (<=150 words).\n\n" + transcript}]}).encode()
+    req = urllib.request.Request(API, data=body, headers={
+        "Authorization": "Bearer " + _key(), "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read().decode())["choices"][0]["message"]["content"]
+
+
+def _compact(messages, session_id):
+    user_idx = [i for i, m in enumerate(messages) if m.get("role") == "user"]
+    if len(user_idx) <= 4:
+        return messages
+    cut = user_idx[-3]
+    head, middle, tail = messages[:2], messages[2:cut], messages[cut:]
+    try:
+        summary = _summarize(json.dumps(middle, ensure_ascii=False)[:12000])
+    except Exception:
+        return messages
+    _trace(session_id, {"kind": "compact", "before": len(messages),
+                        "after": 3 + len(tail), "summary_chars": len(summary)})
+    return head + [{"role": "user", "content": "[Progress summary] " + summary}] + tail
 
 
 def _llm(messages):
@@ -147,10 +181,44 @@ def _llm(messages):
 
 
 def _drive(messages, max_steps, session_id):
-    from mcp_server.tools import FUNCS
+    from agent.mcp_client import MCPClient
+    client = MCPClient({"ERP_URL": ERP})
+    try:
+        return _drive_loop(messages, max_steps, session_id, client)
+    finally:
+        client.close()
+
+
+def _trace(session_id, event):
+    with open(RUNS_DIR / ("%s.jsonl" % session_id), "a") as f:
+        f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+def _pack(session_id, result, usage, tools, start):
+    result["usage"] = usage
+    result["elapsed_s"] = round(time.time() - start, 1)
+    result["tool_calls"] = tools
+    with open(RUNS_DIR / ("%s.summary.json" % session_id), "w") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    return result
+
+
+def _drive_loop(messages, max_steps, session_id, client):
     history = []
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
+    tools = 0
+    start = time.time()
     for step in range(max_steps):
+        if _estimate_tokens(messages) > COMPACT_TOKENS:
+            messages = _compact(messages, session_id)
+        t0 = time.time()
         resp = _llm(messages)
+        u = resp.get("usage") or {}
+        usage["prompt_tokens"] += u.get("prompt_tokens", 0)
+        usage["completion_tokens"] += u.get("completion_tokens", 0)
+        _trace(session_id, {"step": step + 1, "kind": "llm", "ms": round((time.time() - t0) * 1000),
+                            "prompt_tokens": u.get("prompt_tokens", 0),
+                            "completion_tokens": u.get("completion_tokens", 0)})
         msg = resp["choices"][0]["message"]
         calls = msg.get("tool_calls") or []
         clean = {"role": "assistant", "content": msg.get("content") or ""}
@@ -159,7 +227,7 @@ def _drive(messages, max_steps, session_id):
         messages.append(clean)
         if not calls:
             _set_state(session_id, "done")
-            return {"status": "done", "answer": msg.get("content") or "", "steps": step + 1, "history": history}
+            return _pack(session_id, {"status": "done", "answer": msg.get("content") or "", "steps": step + 1, "history": history}, usage, tools, start)
         for idx, call in enumerate(calls):
             name = call["function"]["name"]
             try:
@@ -168,7 +236,7 @@ def _drive(messages, max_steps, session_id):
                 args = {}
             if name == "finish":
                 _set_state(session_id, "done")
-                return {"status": "done", "answer": args.get("answer", ""), "steps": step + 1, "history": history}
+                return _pack(session_id, {"status": "done", "answer": args.get("answer", ""), "steps": step + 1, "history": history}, usage, tools, start)
             if name == "submit_plan":
                 items = args.get("items") or []
                 total = sum(float(i["qty"]) * float(i["unit_price"]) for i in items)
@@ -188,14 +256,17 @@ def _drive(messages, max_steps, session_id):
                 conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
                              (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))
                 conn.commit(); conn.close()
-                return {"status": "awaiting_approval", "approval_id": out["approval_id"],
-                        "run_id": session_id, "history": history}
+                return _pack(session_id, {"status": "awaiting_approval", "approval_id": out["approval_id"],
+                        "run_id": session_id, "history": history}, usage, tools, start)
             if name == "execute_plan":
                 try:
-                    text = json.dumps(_execute_plan(args["approval_id"]), ensure_ascii=False)
+                    text = json.dumps(_execute_plan(args["approval_id"], client), ensure_ascii=False)
                 except Exception as e:
                     text = "ERROR: %s" % e
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})
+                tools += 1
+                _trace(session_id, {"step": step + 1, "kind": "tool", "tool": name,
+                                    "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
                 history.append((step + 1, name, args, text[:300]))
                 continue
             if name == "request_approval":
@@ -207,22 +278,23 @@ def _drive(messages, max_steps, session_id):
                 conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
                              (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))
                 conn.commit(); conn.close()
-                return {"status": "awaiting_approval", "approval_id": out["approval_id"],
-                        "run_id": session_id, "history": history}
+                return _pack(session_id, {"status": "awaiting_approval", "approval_id": out["approval_id"],
+                        "run_id": session_id, "history": history}, usage, tools, start)
             try:
-                if name == "create_purchase_order":
-                    out = FUNCS["create_purchase_order"](**args)
-                elif name == "cancel_purchase_order":
-                    out = FUNCS["cancel_purchase_order"](order_id=args["order_id"])
+                if name == "cancel_purchase_order":
+                    out = client.call("cancel_purchase_order", {"order_id": args["order_id"]})
                 else:
-                    out = FUNCS[name](**args)
+                    out = client.call(name, args)
                 text = json.dumps(out, ensure_ascii=False)
             except Exception as e:
                 text = "ERROR: %s" % e
+            tools += 1
+            _trace(session_id, {"step": step + 1, "kind": "tool", "tool": name,
+                                "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
             history.append((step + 1, name, args, text[:300]))
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": text[:3000]})
     _set_state(session_id, "max_steps")
-    return {"status": "max_steps", "answer": "(max steps)", "steps": max_steps, "history": history}
+    return _pack(session_id, {"status": "max_steps", "answer": "(max steps)", "steps": max_steps, "history": history}, usage, tools, start)
 
 
 def run(request, max_steps=12):

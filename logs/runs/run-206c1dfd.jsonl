@@ -1,0 +1,19 @@
+{"step": 1, "kind": "llm", "ms": 722, "prompt_tokens": 1180, "completion_tokens": 41}
+{"step": 1, "kind": "tool", "tool": "list_alerts", "ok": true, "args": "{}"}
+{"step": 2, "kind": "llm", "ms": 1308, "prompt_tokens": 1328, "completion_tokens": 118}
+{"step": 2, "kind": "tool", "tool": "get_inventory", "ok": true, "args": "{'part_id': 'P1'}"}
+{"step": 2, "kind": "tool", "tool": "get_inventory", "ok": true, "args": "{'part_id': 'P2'}"}
+{"step": 2, "kind": "tool", "tool": "get_inventory", "ok": true, "args": "{'part_id': 'P5'}"}
+{"step": 3, "kind": "llm", "ms": 960, "prompt_tokens": 1573, "completion_tokens": 85}
+{"step": 3, "kind": "tool", "tool": "get_supplier", "ok": true, "args": "{'supplier_id': 'S1'}"}
+{"step": 3, "kind": "tool", "tool": "get_supplier", "ok": true, "args": "{'supplier_id': 'S2'}"}
+{"step": 4, "kind": "llm", "ms": 3678, "prompt_tokens": 1747, "completion_tokens": 726}
+{"step": 4, "kind": "tool", "tool": "get_price", "ok": true, "args": "{'part_id': 'P1', 'supplier_id': 'S1'}"}
+{"step": 4, "kind": "tool", "tool": "get_price", "ok": true, "args": "{'part_id': 'P5', 'supplier_id': 'S1'}"}
+{"step": 4, "kind": "tool", "tool": "get_price", "ok": true, "args": "{'part_id': 'P2', 'supplier_id': 'S2'}"}
+{"step": 5, "kind": "llm", "ms": 1300, "prompt_tokens": 2576, "completion_tokens": 162}
+{"step": 5, "kind": "tool", "tool": "get_price", "ok": false, "args": "{'part_id': 'P2', 'supplier_id': 'S1'}"}
+{"step": 6, "kind": "llm", "ms": 1918, "prompt_tokens": 2779, "completion_tokens": 321}
+{"step": 1, "kind": "llm", "ms": 723, "prompt_tokens": 2498, "completion_tokens": 47}
+{"step": 1, "kind": "tool", "tool": "execute_plan", "ok": true, "args": "{'approval_id': 'AP-08d3870f'}"}
+{"step": 2, "kind": "llm", "ms": 1361, "prompt_tokens": 2892, "completion_tokens": 242}

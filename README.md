@@ -123,11 +123,25 @@ python3 -m pytest tests -q
 Planning → 审批（Review ①，人）→ Executing → 对账（Review ②，确定性）→ Result
 ```
 
-## M7 计划
+## M7 已完成（harness P0）
+
+| 能力 | 实现 |
+|---|---|
+| **MCP client** | `agent/mcp_client.py`：Agent 通过 `initialize` / `tools/list` / `tools/call` 调工具，不再直接 import 函数 |
+| **可观测** | 每次 run 写 `logs/runs/<session>.jsonl`（每步 LLM/工具耗时、token）和 `.summary.json`（总 token、工具数、耗时） |
+| **上下文压缩** | 超过 `COMPACT_TOKENS`（默认 6000）时，把中间轮次摘要成 `[Progress summary]`，保留首尾；合成对话 14 → 8 条 |
+
+```bash
+python3 evals/run_agent_eval.py normal_replenish,quarterly_plan
+ls logs/runs/            # trace + summary
+```
+
+## M8 计划
 
 1. 多轮对话：澄清补槽、审批驳回后改方案、事后查询
 2. 显式状态机落库 + 状态转移测试
-3. 成本 / 延迟指标；Docker Compose + CI
+3. 外层重规划（对账失败 → 只补缺失项）
+4. Docker Compose + CI
 
 ## 说明
 

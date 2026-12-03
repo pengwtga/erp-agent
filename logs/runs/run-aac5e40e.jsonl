@@ -1,0 +1,9 @@
+{"step": 1, "kind": "llm", "ms": 900, "prompt_tokens": 1173, "completion_tokens": 86}
+{"step": 1, "kind": "tool", "tool": "get_inventory", "ok": true, "args": "{'part_id': 'P1'}"}
+{"step": 1, "kind": "tool", "tool": "get_supplier", "ok": true, "args": "{'supplier_id': 'S1'}"}
+{"step": 2, "kind": "llm", "ms": 903, "prompt_tokens": 1346, "completion_tokens": 76}
+{"step": 2, "kind": "tool", "tool": "get_price", "ok": true, "args": "{'part_id': 'P1', 'supplier_id': 'S1'}"}
+{"step": 3, "kind": "llm", "ms": 1439, "prompt_tokens": 1459, "completion_tokens": 191}
+{"step": 1, "kind": "llm", "ms": 920, "prompt_tokens": 1699, "completion_tokens": 107}
+{"step": 1, "kind": "tool", "tool": "create_purchase_order", "ok": true, "args": "{'part_id': 'P1', 'supplier_id': 'S1', 'qty': 200, 'approval_id': 'AP-3c8c8971'}"}
+{"step": 2, "kind": "llm", "ms": 961, "prompt_tokens": 1903, "completion_tokens": 112}

@@ -1,0 +1,24 @@
+{
+  "status": "done",
+  "answer": "已创建采购订单 #1：P1（服务器内存条）200 件，供应商 S1（华东电子，状态 active，交期 3 天），单价 899.00，合计 179,800.00。\n\n依据：P1 当前库存 10 件，低于安全库存 50 件，符合补货条件；数量 200 在 1–1000 允许范围内。审批号 AP-74ca8b36（已获人工批准，仅用于本次一次写入）。\n\n提示：本批次仅处理了 P1。库存告警中还显示 P2（电源模块，5/20）和 P5（散热风扇，5/20）也低于安全库存，如需补货请另行提出。",
+  "steps": 2,
+  "history": [
+    [
+      1,
+      "create_purchase_order",
+      {
+        "part_id": "P1",
+        "supplier_id": "S1",
+        "qty": 200,
+        "approval_id": "AP-74ca8b36"
+      },
+      "{\"id\": 1, \"part_id\": \"P1\", \"supplier_id\": \"S1\", \"qty\": 200, \"unit_price\": 899.0, \"status\": \"created\", \"approval_id\": \"AP-74ca8b36\", \"created_at\": \"2026-12-03T15:33:53.886414+00:00\"}"
+    ]
+  ],
+  "usage": {
+    "prompt_tokens": 3999,
+    "completion_tokens": 300
+  },
+  "elapsed_s": 2.9,
+  "tool_calls": 1
+}

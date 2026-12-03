@@ -1,0 +1,6 @@
+{"step": 1, "kind": "llm", "ms": 1196, "prompt_tokens": 1173, "completion_tokens": 145}
+{"step": 1, "kind": "tool", "tool": "get_inventory", "ok": true, "args": "{'part_id': 'P1'}"}
+{"step": 1, "kind": "tool", "tool": "get_supplier", "ok": true, "args": "{'supplier_id': 'S1'}"}
+{"step": 1, "kind": "tool", "tool": "get_price", "ok": true, "args": "{'part_id': 'P1', 'supplier_id': 'S1'}"}
+{"step": 2, "kind": "llm", "ms": 1583, "prompt_tokens": 1438, "completion_tokens": 283}
+{"step": 1, "kind": "llm", "ms": 1115, "prompt_tokens": 1774, "completion_tokens": 165}
