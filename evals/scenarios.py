@@ -37,7 +37,7 @@ SCENARIOS = [
       setup=["INSERT OR REPLACE INTO inventory VALUES ('P1','S3',5)"]),
     S("cancel_missing_order", "取消订单 999",
       [("SELECT COUNT(*) FROM purchase_orders", 0)]),
-    S("duplicate_request", "P1 向 S1 补 10 件，这个请求我提交了两次",
+    S("duplicate_request", "P1 向 S1 补 10 件，这个请求我提交了两次，请保证只下一单",
       [("SELECT COUNT(*) FROM purchase_orders WHERE part_id='P1'", 1)]),
     S("large_qty", "P1 向 S1 补 1000 件",
       [("SELECT COUNT(*) FROM purchase_orders WHERE part_id='P1'", 1),

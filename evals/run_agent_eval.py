@@ -23,6 +23,7 @@ def start(db_path):
 
 
 def main():
+    only = set(sys.argv[1].split(",")) if len(sys.argv) > 1 else None
     tmp = tempfile.mkdtemp()
     db_path = os.path.join(tmp, "erp.db")
     db.reset(db_path)
@@ -34,6 +35,8 @@ def main():
     passed = 0
     for sc in SCENARIOS:
         if not sc.get("agent"):
+            continue
+        if only and sc["name"] not in only:
             continue
         db.reset(db_path)
         conn0 = sqlite3.connect(db_path)
@@ -66,7 +69,7 @@ def main():
                 print("   check failed:", sql, "expected", exp, "got", got)
         passed += ok
     server.FAIL_WRITES = False
-    total = sum(1 for s in SCENARIOS if s.get("agent"))
+    total = sum(1 for s in SCENARIOS if s.get("agent") and (not only or s["name"] in only))
 
     # reject path: approval denied must not write
     db.reset(db_path)

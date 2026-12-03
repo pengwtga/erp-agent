@@ -105,7 +105,7 @@ def _drive(messages, max_steps, session_id):
         if not calls:
             _set_state(session_id, "done")
             return {"status": "done", "answer": msg.get("content") or "", "steps": step + 1, "history": history}
-        for call in calls:
+        for idx, call in enumerate(calls):
             name = call["function"]["name"]
             try:
                 args = json.loads(call["function"].get("arguments") or "{}")
@@ -117,6 +117,8 @@ def _drive(messages, max_steps, session_id):
             if name == "request_approval":
                 out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting approval"})
                 conn = _db()
                 conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
                              (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))

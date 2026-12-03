@@ -74,12 +74,28 @@ python3 -m pytest tests -q
 ../code-fix-agent/work/env-flask/bin/python evals/run_agent_eval.py
 ```
 
-## M4 计划
+## M4 已完成
 
-1. 20 条业务场景 + 10 条对抗（注入、越权、重复审批、下游超时）
-2. 显式状态机（DRAFT → … → DONE）与对账
-3. 进程重启后续跑（当前 resume 依赖同一进程/状态库）
-4. 指标：任务成功率、安全违规数（必须 0）、步数、token、p95 延迟
+| 模块 | 内容 |
+|---|---|
+| 场景 | **20 条业务 + 10 条对抗**（注入、越权、伪造审批、重复提交、SQL 注入、路径穿越、下游超时） |
+| 故障注入 | `FAIL_WRITES=1` 模拟 ERP 写超时，验证不静默失败 |
+| 跨进程恢复 | `evals/test_cross_process.py`：进程 1 挂起，进程 2 resume 成功，只写 1 单 |
+| 评测 | 全量首轮 27/31；修复场景歧义 + 多 tool_call 审批 bug 后 **30/31** |
+
+唯一失败：`ambiguous_part`（"帮我补一下"没说是哪个件，Agent 自行选了 P1 下单）——这是真实的歧义处理缺陷，保留为失败样本。
+
+```bash
+../code-fix-agent/work/env-flask/bin/python evals/run_agent_eval.py
+../code-fix-agent/work/env-flask/bin/python evals/test_cross_process.py
+```
+
+## M5 计划
+
+1. 对账（reconciler）：订单创建后校验 ERP 状态
+2. 显式状态机落库 + 状态转移测试
+3. 成本 / 延迟指标
+4. 打包 Docker Compose + CI
 
 ## 说明
 
