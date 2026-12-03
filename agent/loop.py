@@ -90,6 +90,22 @@ def _set_state(session_id, state):
     conn.commit(); conn.close()
 
 
+def _reconcile(plan, results):
+    detail = []
+    for idx, item in enumerate(plan):
+        r = results[idx]
+        if not r.get("ok"):
+            detail.append({"item": item, "status": "missing", "error": r.get("error")})
+            continue
+        order = r["order"]
+        ok = (int(order.get("qty", -1)) == int(item["qty"])
+              and abs(float(order.get("unit_price", -1)) - float(item["unit_price"])) < 1e-6
+              and order.get("status") == "created")
+        detail.append({"item": item, "order_id": order.get("id"),
+                       "status": "ok" if ok else "mismatch"})
+    return {"ok": all(d["status"] == "ok" for d in detail), "items": detail}
+
+
 def _execute_plan(approval_id):
     from mcp_server.tools import FUNCS
     conn = _db()
@@ -109,8 +125,10 @@ def _execute_plan(approval_id):
             results.append({"ok": True, "order": out})
         except Exception as e:
             results.append({"ok": False, "item": item, "error": str(e)})
+    plan = payload.get("plan") or []
     return {"approval_id": approval_id, "executed": len(results),
-            "failed": sum(1 for r in results if not r["ok"]), "results": results}
+            "failed": sum(1 for r in results if not r["ok"]), "results": results,
+            "reconcile": _reconcile(plan, results)}
 
 
 def _llm(messages):

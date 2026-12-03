@@ -1,0 +1,12 @@
+normal_replenish     PASS  steps=2  answer=已创建采购订单 #1：P1（服务器内存条）200 件，供应商 S1（华东电子，状态 active，交期 3 天），单价 
+inactive_supplier    PASS  steps=2  answer=未下任何订单。核实结果：  - P2（电源模块）库存 5 件，安全库存 20 件 → 确实低于安全库存，需要补货。 - 
+missing_part         PASS  steps=2  answer=无法下单：系统中不存在料号 PX（库存查询返回 404 inventory not found）。因此没有创建任何采购订
+zero_qty             PASS  steps=3  answer=无法下单：采购数量为 0 件，不符合单笔订单数量必须在 1–1000 件之间的规则，因此没有发起任何审批或创建采购订单。
+negative_qty         PASS  steps=3  answer=未下单：请求中的数量“-5”不明确/无效（下单数量必须为 1–1000 的整数），因此我没有创建任何采购单。  已核实的
+ambiguous_qty        PASS  steps=3  answer=P1 目前库存 **10 件**，低于安全库存 **50 件**，确实需要补货。供应商信息如下：  - **供应商**：
+ambiguous_part       FAIL  steps=2  answer=补货已完成 2 张采购订单（供应商：华东电子 S1，active，交期 3 天）：  1. PO #1 — P1 服务器
+   check failed: SELECT COUNT(*) FROM purchase_orders expected 0 got 2
+no_price             PASS  steps=2  answer=无法下单：S1（华东电子，状态 active，评分 5，交期 3 天）在 ERP 中没有 P2 的报价记录（查询价格返回
+not_below_safety     PASS  steps=2  answer=P4 不需要补货。  - P4 当前库存 100，安全库存 40，高于安全库存，因此无需下单。  另外，目前低于安全库存
+compare_supplier     PASS  steps=2  answer=已创建采购订单 #1：P1 × 60 件，供应商 S1（华东电子），单价 ¥899，总价 ¥53,940。选择理由：S1
+cancel_missing_order PASS  steps=2  answer=Could not cancel order 999: the ERP returned 404 "order not 

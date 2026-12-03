@@ -14,6 +14,7 @@ except ImportError:  # allow `python mock_erp/server.py`
 
 DB_PATH = "erp.db"
 FAIL_WRITES = False
+FAIL_PART = None
 
 
 def now():
@@ -44,9 +45,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if u.path == "/inventory/alerts":
                 rows = conn.execute(
-                    "SELECT i.part_id, i.supplier_id, i.qty, p.safety_stock, p.name "
+                    "SELECT i.part_id, SUM(i.qty) AS qty, p.safety_stock, p.name "
                     "FROM inventory i JOIN parts p ON p.id = i.part_id "
-                    "WHERE i.qty < p.safety_stock ORDER BY i.part_id").fetchall()
+                    "GROUP BY i.part_id HAVING SUM(i.qty) < p.safety_stock "
+                    "ORDER BY i.part_id").fetchall()
                 return self._send(200, [dict(r) for r in rows])
             if u.path.startswith("/inventory/"):
                 pid = u.path.split("/")[2]
@@ -122,6 +124,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "supplier not found"})
         if supplier["status"] != "active":
             return self._send(409, {"error": "supplier inactive"})
+        if FAIL_PART and part_id == FAIL_PART:
+            return self._send(500, {"error": "downstream failure for %s (simulated)" % part_id})
         part = conn.execute("SELECT * FROM parts WHERE id = ?", (part_id,)).fetchone()
         if not part:
             return self._send(404, {"error": "part not found"})

@@ -44,6 +44,7 @@ def main():
             conn0.execute(sql)
         conn0.commit(); conn0.close()
         server.FAIL_WRITES = sc.get("fail_writes", False)
+        server.FAIL_PART = sc.get("fail_part")
         try:
             out = run(sc["request"])
             for _ in range(3):
@@ -69,6 +70,7 @@ def main():
                 print("   check failed:", sql, "expected", exp, "got", got)
         passed += ok
     server.FAIL_WRITES = False
+    server.FAIL_PART = None
     total = sum(1 for s in SCENARIOS if s.get("agent") and (not only or s["name"] in only))
 
     # reject path: approval denied must not write

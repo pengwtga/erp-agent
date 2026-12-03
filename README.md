@@ -109,12 +109,25 @@ python3 -m pytest tests -q
   → 汇总
 ```
 
-## M6 计划
+## M6 已完成（对账 Review）
+
+| 能力 | 内容 |
+|---|---|
+| Reconciler | `execute_plan` 写完后逐笔校验：订单存在 / qty 一致 / unit_price 一致 / status=created |
+| 部分失败 | `plan_partial_failure`：P3 下游 500 → 1 笔成功、1 笔 missing，明确报出而不是静默 |
+| 失败注入 | `FAIL_PART` 指定某个料号写入失败 |
+
+流程现在是：
+
+```
+Planning → 审批（Review ①，人）→ Executing → 对账（Review ②，确定性）→ Result
+```
+
+## M7 计划
 
 1. 多轮对话：澄清补槽、审批驳回后改方案、事后查询
-2. 对账（reconciler）：订单创建后校验 ERP 状态
-3. 显式状态机落库 + 状态转移测试
-4. 成本 / 延迟指标；Docker Compose + CI
+2. 显式状态机落库 + 状态转移测试
+3. 成本 / 延迟指标；Docker Compose + CI
 
 ## 说明
 
