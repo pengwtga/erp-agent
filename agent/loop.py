@@ -26,6 +26,8 @@ Use tools to check inventory, supplier status and price. Rules:
 - If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write.
 - If the user does not specify a quantity, call ask_user; never infer the quantity yourself.
 - If the part or supplier is missing and cannot be inferred, call ask_user.
+- When the user states a durable preference (default supplier, budget, approval habit), call remember with scope="global".
+- Before choosing a supplier, check known preferences (they are injected at session start) and call recall if unsure.
 - One approval authorizes exactly one write. Call finish with a concise answer when done.
 - Only order parts whose inventory is below safety stock.
 - A single order quantity must be between 1 and 1000; larger requests need to be split or refused.
@@ -66,6 +68,12 @@ TOOLS = [
     {"type": "function", "function": {"name": "execute_plan",
      "description": "Execute the approved batch plan. Requires the approval_id returned by submit_plan.",
      "parameters": {"type": "object", "properties": {"approval_id": {"type": "string"}}, "required": ["approval_id"]}}},
+    {"type": "function", "function": {"name": "remember", "description": "Store a fact or preference. scope=session lasts this conversation; scope=global persists across sessions.",
+     "parameters": {"type": "object", "properties": {
+         "key": {"type": "string"}, "value": {"type": "string"},
+         "scope": {"type": "string", "enum": ["session", "global"]}}, "required": ["key", "value"]}}},
+    {"type": "function", "function": {"name": "recall", "description": "Read stored facts/preferences. Omit key to list all.",
+     "parameters": {"type": "object", "properties": {"key": {"type": "string"}}}}},
     {"type": "function", "function": {"name": "list_orders", "description": "List purchase orders with id, part, supplier, qty, status.",
      "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {"name": "ask_user", "description": "Ask the human for missing required information, then pause the run.",
@@ -85,6 +93,7 @@ def _db():
     conn = sqlite3.connect(STATE_DB)
     conn.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, ts TEXT, request TEXT, state TEXT, messages TEXT, approval_id TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS transitions (session_id TEXT, ts TEXT, from_state TEXT, to_state TEXT, detail TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS memory (scope TEXT, key TEXT, value TEXT, ts TEXT, PRIMARY KEY (scope, key))")
     return conn
 
 
@@ -183,6 +192,34 @@ def _compact(messages, session_id):
     _trace(session_id, {"kind": "compact", "before": len(messages),
                         "after": 3 + len(tail), "summary_chars": len(summary)})
     return head + [{"role": "user", "content": "[Progress summary] " + summary}] + tail
+
+
+def _remember(session_id, key, value, scope="session"):
+    scope_id = "global" if scope == "global" else session_id
+    conn = _db()
+    conn.execute("INSERT INTO memory VALUES (?,?,?,?) ON CONFLICT(scope,key) DO UPDATE SET value=excluded.value, ts=excluded.ts",
+                 (scope_id, key, value, datetime.now(timezone.utc).isoformat()))
+    conn.commit(); conn.close()
+    return {"ok": True, "scope": scope, "key": key, "value": value}
+
+
+def _recall(session_id, key=None):
+    conn = _db()
+    if key:
+        rows = conn.execute("SELECT scope,key,value FROM memory WHERE scope IN (?, 'global') AND key = ?",
+                            (session_id, key)).fetchall()
+    else:
+        rows = conn.execute("SELECT scope,key,value FROM memory WHERE scope IN (?, 'global')",
+                            (session_id,)).fetchall()
+    conn.close()
+    return [{"scope": r[0], "key": r[1], "value": r[2]} for r in rows]
+
+
+def _global_facts():
+    conn = _db()
+    rows = conn.execute("SELECT key, value FROM memory WHERE scope = 'global'").fetchall()
+    conn.close()
+    return ["%s=%s" % (k, v) for k, v in rows]
 
 
 def _llm(messages):
@@ -368,6 +405,26 @@ def _drive_loop(messages, max_steps, session_id, client):
                 conn.commit(); conn.close()
                 return _pack(session_id, {"status": "awaiting_approval", "approval_id": out["approval_id"],
                         "run_id": session_id, "history": history}, usage, tools, start)
+            if name == "remember":
+                out = _remember(session_id, args.get("key", ""), str(args.get("value", "")), args.get("scope", "session"))
+                text = json.dumps(out, ensure_ascii=False)
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                tools += 1
+                _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name, "ok": True})
+                history.append((step + 1, name, args, text[:300]))
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
+                continue
+            if name == "recall":
+                out = _recall(session_id, args.get("key"))
+                text = json.dumps(out, ensure_ascii=False)
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                tools += 1
+                _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name, "ok": True})
+                history.append((step + 1, name, args, text[:300]))
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
+                continue
             try:
                 if name == "cancel_purchase_order":
                     out = client.call("cancel_purchase_order", {"order_id": args["order_id"]})
@@ -401,7 +458,12 @@ def run_turn(session_id, message, max_steps=12):
     conn.close()
     if not row:
         raise KeyError("session not found: %s" % session_id)
+    fresh = not row[0]
     messages = json.loads(row[0]) if row[0] else [{"role": "system", "content": SYSTEM}]
+    if fresh:
+        facts = _global_facts()
+        if facts:
+            message = "已知长期偏好：" + "；".join(facts) + "\n\n" + message
     messages.append({"role": "user", "content": message})
     _transition(session_id, "REQUESTED", message[:200])
     return _drive(messages, max_steps, session_id)

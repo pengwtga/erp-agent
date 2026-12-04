@@ -157,11 +157,21 @@ ls logs/runs/            # trace + summary
 | 状态查询 | `list_orders` 工具；同一会话内可查“刚才那单” |
 | 验证 | `evals/run_multiturn.py`：追问、下单、驳回换供应商、状态查询 **4/4** |
 
-## M10 计划
+## M10 已完成（记忆 + 交付）
 
-1. 记忆：会话事实 + 跨会话偏好
-2. Docker Compose + CI
-3. 多 Agent（先做配对实验再决定）
+| 能力 | 实现 |
+|---|---|
+| 会话记忆 | `remember(scope="session")` / `recall`，SQLite `memory` 表 |
+| 跨会话偏好 | `remember(scope="global")`；新会话启动时自动注入“已知长期偏好” |
+| 验证 | `evals/run_memory.py`：记住 P1→S3、新会话按偏好下单、recall 回答 **3/3** |
+| 交付 | `Dockerfile`、`docker-compose.yml`（erp + agent profile）、`agent/demo.py` |
+| CI | `.github/workflows/ci.yml`：单测 + oracle；有 secret 时跑一条 agent 冒烟 |
+
+## M11 计划
+
+1. 多 Agent（先做配对实验再决定）
+2. 成本/延迟指标接入 README
+3. 面试材料（架构图、追问清单）
 
 ## 说明
 

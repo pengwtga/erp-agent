@@ -1,0 +1,26 @@
+services:
+  erp:
+    build: .
+    ports:
+      - "8901:8901"
+    volumes:
+      - erp-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8901/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  agent:
+    build: .
+    profiles: ["agent"]
+    depends_on:
+      erp:
+        condition: service_healthy
+    environment:
+      ERP_URL: http://erp:8901
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY}
+    command: ["python", "-m", "agent.demo", "把低于安全库存的备件补到安全线，总预算 10 万"]
+
+volumes:
+  erp-data:
