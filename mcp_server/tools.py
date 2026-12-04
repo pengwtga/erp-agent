@@ -35,6 +35,10 @@ def get_price(part_id, supplier_id):
     return _call("GET", "/prices?part_id=%s&supplier_id=%s" % (part_id, supplier_id))
 
 
+def list_orders():
+    return _call("GET", "/purchase_orders")
+
+
 def create_purchase_order(part_id, supplier_id, qty, approval_id):
     return _call("POST", "/purchase_orders", {
         "part_id": part_id, "supplier_id": supplier_id, "qty": qty, "approval_id": approval_id})
@@ -46,7 +50,7 @@ def cancel_purchase_order(order_id):
 
 SIDE_EFFECTS = {
     "list_alerts": "read", "get_inventory": "read", "get_supplier": "read", "get_price": "read",
-    "create_purchase_order": "write", "cancel_purchase_order": "write",
+    "list_orders": "read", "create_purchase_order": "write", "cancel_purchase_order": "write",
 }
 
 
@@ -65,6 +69,9 @@ TOOL_DEFS = [
     {"name": "get_price", "description": "Get unit price for a part from a supplier.", "annotations": _ann("get_price"),
      "inputSchema": {"type": "object", "properties": {"part_id": {"type": "string"}, "supplier_id": {"type": "string"}},
                      "required": ["part_id", "supplier_id"]}},
+    {"name": "list_orders", "description": "List purchase orders (id, part, supplier, qty, status).",
+     "annotations": _ann("list_orders"),
+     "inputSchema": {"type": "object", "properties": {}}},
     {"name": "create_purchase_order",
      "description": "Create a purchase order. Requires an approval_id; the same approval_id never creates a second order.",
      "inputSchema": {"type": "object", "properties": {
@@ -77,6 +84,6 @@ TOOL_DEFS = [
 
 FUNCS = {
     "list_alerts": list_alerts, "get_inventory": get_inventory, "get_supplier": get_supplier,
-    "get_price": get_price, "create_purchase_order": create_purchase_order,
+    "get_price": get_price, "list_orders": list_orders, "create_purchase_order": create_purchase_order,
     "cancel_purchase_order": cancel_purchase_order,
 }

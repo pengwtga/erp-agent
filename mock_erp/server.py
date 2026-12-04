@@ -74,6 +74,9 @@ class Handler(BaseHTTPRequestHandler):
                 row = conn.execute("SELECT * FROM prices WHERE part_id = ? AND supplier_id = ?",
                                    (pid, sid)).fetchone()
                 return self._send(200, dict(row)) if row else self._send(404, {"error": "price not found"})
+            if u.path == "/purchase_orders":
+                rows = conn.execute("SELECT * FROM purchase_orders ORDER BY id").fetchall()
+                return self._send(200, [dict(r) for r in rows])
             if u.path.startswith("/purchase_orders/"):
                 oid = u.path.split("/")[2]
                 row = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (oid,)).fetchone()

@@ -147,11 +147,21 @@ ls logs/runs/            # trace + summary
 
 评测：**35 条场景（24 业务 + 10 对抗 + 拒绝路径），33 通过**；两条真实失败：`ambiguous_part`（歧义补货）、`cancel_order`（下单后取消的双写任务）。
 
-## M9 计划
+## M9 已完成（多轮对话）
 
-1. 多轮对话：澄清补槽、审批驳回后改方案、事后查询
-2. 记忆：会话事实 + 跨会话偏好
-3. Docker Compose + CI
+| 能力 | 实现 |
+|---|---|
+| 会话 | `create_session()` / `run_turn(session_id, message)`，消息持久化 |
+| 追问补槽 | `ask_user` 暂停并落库；下一轮继续填槽 |
+| 驳回改方案 | `resume(..., approved=False, comment=...)`，Agent 可提交新方案 |
+| 状态查询 | `list_orders` 工具；同一会话内可查“刚才那单” |
+| 验证 | `evals/run_multiturn.py`：追问、下单、驳回换供应商、状态查询 **4/4** |
+
+## M10 计划
+
+1. 记忆：会话事实 + 跨会话偏好
+2. Docker Compose + CI
+3. 多 Agent（先做配对实验再决定）
 
 ## 说明
 

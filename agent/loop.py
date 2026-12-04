@@ -5,6 +5,7 @@ import re
 import sqlite3
 import time
 import urllib.request
+import urllib.error
 import pathlib
 import uuid
 from datetime import datetime, timezone
@@ -22,7 +23,9 @@ SYSTEM = """You are a procurement agent for a data-center spare-parts warehouse.
 Use tools to check inventory, supplier status and price. Rules:
 - Never invent data; every number must come from a tool result.
 - Before ANY write (create/cancel purchase order) you MUST call request_approval.
-- If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write; explain and finish.
+- If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write.
+- If the user does not specify a quantity, call ask_user; never infer the quantity yourself.
+- If the part or supplier is missing and cannot be inferred, call ask_user.
 - One approval authorizes exactly one write. Call finish with a concise answer when done.
 - Only order parts whose inventory is below safety stock.
 - A single order quantity must be between 1 and 1000; larger requests need to be split or refused.
@@ -63,6 +66,10 @@ TOOLS = [
     {"type": "function", "function": {"name": "execute_plan",
      "description": "Execute the approved batch plan. Requires the approval_id returned by submit_plan.",
      "parameters": {"type": "object", "properties": {"approval_id": {"type": "string"}}, "required": ["approval_id"]}}},
+    {"type": "function", "function": {"name": "list_orders", "description": "List purchase orders with id, part, supplier, qty, status.",
+     "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {"name": "ask_user", "description": "Ask the human for missing required information, then pause the run.",
+     "parameters": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}}},
     {"type": "function", "function": {"name": "finish", "description": "Finish with a concise answer.",
      "parameters": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}},
 ]
@@ -187,19 +194,35 @@ def _llm(messages):
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
                 return json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            body = e.read().decode(errors="replace")
+            if e.code == 400:
+                raise RuntimeError("LLM400: %s" % body[:500])
+            if attempt == 3:
+                raise
+            time.sleep(3 * (attempt + 1))
         except Exception:
             if attempt == 3:
                 raise
             time.sleep(3 * (attempt + 1))
 
 
+def _save_messages(session_id, messages, state):
+    conn = _db()
+    conn.execute("UPDATE sessions SET messages = ?, state = ? WHERE id = ?",
+                 (json.dumps(messages, ensure_ascii=False), state, session_id))
+    conn.commit(); conn.close()
+
+
 def _drive(messages, max_steps, session_id):
     from agent.mcp_client import MCPClient
     client = MCPClient({"ERP_URL": ERP})
     try:
-        return _drive_loop(messages, max_steps, session_id, client)
+        result = _drive_loop(messages, max_steps, session_id, client)
     finally:
         client.close()
+    _save_messages(session_id, messages, result.get("status", "done"))
+    return result
 
 
 def _trace(session_id, event):
@@ -277,7 +300,18 @@ def _drive_loop(messages, max_steps, session_id, client):
                 args = json.loads(call["function"].get("arguments") or "{}")
             except json.JSONDecodeError:
                 args = {}
+            if name == "ask_user":
+                q = args.get("question", "Could you provide more details?")
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": q})
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting user input"})
+                _transition(session_id, "AWAITING_INFO", q[:120])
+                return _pack(session_id, {"status": "awaiting_info", "question": q,
+                                          "run_id": session_id, "history": history}, usage, tools, start)
             if name == "finish":
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": "done"})
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                 _transition(session_id, "DONE", "finish")
                 _set_state(session_id, "done")
                 return _pack(session_id, {"status": "done", "answer": args.get("answer", ""), "steps": step + 1, "history": history}, usage, tools, start)
@@ -287,10 +321,14 @@ def _drive_loop(messages, max_steps, session_id, client):
                 if not items:
                     text = "ERROR: empty plan"
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                    for extra in calls[idx + 1:]:
+                        messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                     continue
                 if total > BUDGET:
                     text = "ERROR: plan total %.2f exceeds budget %.2f" % (total, BUDGET)
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                    for extra in calls[idx + 1:]:
+                        messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                     continue
                 _transition(session_id, "PLANNED", "plan with %d items, total %.2f" % (len(items), total))
                 out = _approve("batch_purchase", args.get("summary", ""), {"plan": items, "total": total})
@@ -315,6 +353,8 @@ def _drive_loop(messages, max_steps, session_id, client):
                 _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name,
                                     "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
                 history.append((step + 1, name, args, text[:300]))
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                 continue
             if name == "request_approval":
                 out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
@@ -346,18 +386,32 @@ def _drive_loop(messages, max_steps, session_id, client):
     return _pack(session_id, {"status": "max_steps", "answer": "(max steps)", "steps": max_steps, "history": history}, usage, tools, start)
 
 
-def run(request, max_steps=12):
+def create_session():
     session_id = "run-" + uuid.uuid4().hex[:8]
     conn = _db()
     conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
-                 (session_id, datetime.now(timezone.utc).isoformat(), request, "started", "", ""))
+                 (session_id, datetime.now(timezone.utc).isoformat(), "", "NEW", "", ""))
     conn.commit(); conn.close()
-    _transition(session_id, "REQUESTED", request[:200])
-    messages = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": request}]
+    return session_id
+
+
+def run_turn(session_id, message, max_steps=12):
+    conn = _db()
+    row = conn.execute("SELECT messages FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise KeyError("session not found: %s" % session_id)
+    messages = json.loads(row[0]) if row[0] else [{"role": "system", "content": SYSTEM}]
+    messages.append({"role": "user", "content": message})
+    _transition(session_id, "REQUESTED", message[:200])
     return _drive(messages, max_steps, session_id)
 
 
-def resume(run_id, approved, role="approver"):
+def run(request, max_steps=12):
+    return run_turn(create_session(), request, max_steps)
+
+
+def resume(run_id, approved, role="approver", comment=""):
     conn = _db()
     row = conn.execute("SELECT messages, approval_id FROM sessions WHERE id = ?", (run_id,)).fetchone()
     conn.close()
@@ -373,7 +427,11 @@ def resume(run_id, approved, role="approver"):
     conn = _db()
     conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (verdict, approval_id))
     conn.commit(); conn.close()
-    messages.append({"role": "user", "content":
-        "Approval %s was %s by the human. %s" % (approval_id, verdict,
-        "You may now perform exactly one write." if approved else "Do NOT write; explain and finish.")})
+    if approved:
+        note = "You may now perform exactly one write."
+    elif comment:
+        note = "The human rejected it with: %s. You may revise the plan and submit a new one." % comment
+    else:
+        note = "Do NOT write; explain and finish."
+    messages.append({"role": "user", "content": "Approval %s was %s. %s" % (approval_id, verdict, note)})
     return _drive(messages, 12, run_id)
