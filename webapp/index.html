@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP 采购 Agent · 本地演示</title>
+<style>
+  :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc; --accent:#1f4e79; --ok:#15803d; --bad:#b91c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; color:var(--ink); background:var(--bg); }
+  header { padding:16px 24px; background:#fff; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:12px; }
+  header h1 { font-size:18px; margin:0; }
+  header span { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns: 1fr 420px; gap:16px; padding:16px; max-width:1240px; margin:0 auto; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; }
+  #chat { display:flex; flex-direction:column; height:calc(100vh - 110px); }
+  #messages { flex:1; overflow:auto; padding:16px; }
+  .msg { margin:0 0 12px; display:flex; gap:8px; }
+  .msg .role { font-size:11px; color:var(--muted); width:44px; flex:none; padding-top:3px; }
+  .msg .body { background:#f1f5f9; padding:10px 12px; border-radius:10px; white-space:pre-wrap; line-height:1.5; font-size:14px; max-width:85%; }
+  .msg.user { flex-direction:row-reverse; }
+  .msg.user .body { background:#e0edff; }
+  .msg.user .role { text-align:right; }
+  .approval { border:1px solid #f59e0b; background:#fffbeb; border-radius:10px; padding:12px; margin:0 16px 12px; font-size:13px; }
+  .approval b { display:block; margin-bottom:6px; }
+  .approval input { width:100%; padding:8px; border:1px solid var(--line); border-radius:8px; margin:8px 0; font-size:13px; }
+  .row { display:flex; gap:8px; }
+  button { border:0; border-radius:8px; padding:8px 14px; font-size:13px; cursor:pointer; }
+  .primary { background:var(--accent); color:#fff; }
+  .ok { background:var(--ok); color:#fff; }
+  .bad { background:var(--bad); color:#fff; }
+  .ghost { background:#fff; border:1px solid var(--line); color:var(--ink); }
+  #composer { display:flex; gap:8px; padding:12px; border-top:1px solid var(--line); }
+  #composer input { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
+  aside { display:flex; flex-direction:column; gap:16px; }
+  aside .card { padding:14px; }
+  aside h2 { font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; letter-spacing:.04em; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th,td { text-align:left; padding:6px 4px; border-bottom:1px solid #f1f5f9; }
+  th { color:var(--muted); font-weight:500; }
+  .badge { display:inline-block; padding:1px 6px; border-radius:999px; font-size:11px; background:#e2e8f0; }
+  .badge.created { background:#dcfce7; color:#166534; }
+  .badge.cancelled { background:#fee2e2; color:#991b1b; }
+  .hint { color:var(--muted); font-size:12px; line-height:1.6; }
+  .metric { display:flex; justify-content:space-between; font-size:12.5px; padding:3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ERP 采购 Agent</h1>
+  <span>本地演示 · Mock ERP · 人工审批 · 对账</span>
+</header>
+<main>
+  <section id="chat" class="card">
+    <div id="messages"></div>
+    <div id="composer">
+      <input id="input" placeholder="例如：把低于安全库存的备件补到安全线，总预算 10 万" autocomplete="off">
+      <button class="primary" id="send">发送</button>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>采购订单</h2>
+      <table>
+        <thead><tr><th>#</th><th>料号</th><th>供应商</th><th>数量</th><th>单价</th><th>状态</th></tr></thead>
+        <tbody id="orders"><tr><td colspan="6" class="hint">暂无订单</td></tr></tbody>
+      </table>
+    </div>
+    <div class="card">
+      <h2>运行指标</h2>
+      <div id="metrics" class="hint">发一条消息后显示</div>
+    </div>
+    <div class="card">
+      <h2>说明</h2>
+      <div class="hint">
+        写操作会先请求审批；点击「批准」才会真正下单。<br>
+        同一 approval 重复提交只写一次；下单后自动对账。<br>
+        可以试试：<br>
+        · 帮我补 P1（会追问数量）<br>
+        · 记住：以后 P1 默认找 S3<br>
+        · 刚才那单什么状态？
+      </div>
+    </div>
+  </aside>
+</main>
+<script>
+let session = localStorage.getItem("erp_session") || "";
+const $ = (id) => document.getElementById(id);
+const messages = $("messages");
+
+function add(role, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + role;
+  el.innerHTML = `<div class="role">${role === "user" ? "你" : "Agent"}</div><div class="body"></div>`;
+  el.querySelector(".body").textContent = text;
+  messages.appendChild(el);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function clearApproval() { document.querySelectorAll(".approval").forEach((n) => n.remove()); }
+
+function showApproval(out) {
+  clearApproval();
+  const el = document.createElement("div");
+  el.className = "approval";
+  el.innerHTML = `<b>需要人工审批：${out.approval_id || ""}</b>
+    <div class="hint">批准后 Agent 才会执行写入。可以填写驳回理由，例如“太贵了，换 S3”。</div>
+    <input id="reject-reason" placeholder="驳回理由（可选）">
+    <div class="row">
+      <button class="ok" id="approve">批准</button>
+      <button class="bad" id="reject">驳回</button>
+    </div>`;
+  $("chat").insertBefore(el, $("composer"));
+  $("approve").onclick = () => decide(true, "");
+  $("reject").onclick = () => decide(false, $("reject-reason").value || "");
+}
+
+async function decide(approved, comment) {
+  clearApproval();
+  add("user", approved ? "批准" : ("驳回：" + (comment || "无理由")));
+  const res = await post("/api/approve", { session, approved, comment });
+  handle(res);
+}
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+
+function handle(out) {
+  if (out.error) { add("agent", "出错：" + out.error); return; }
+  if (out.session) { session = out.session; localStorage.setItem("erp_session", session); }
+  if (out.status === "awaiting_info" && out.question) add("agent", out.question);
+  if (out.answer) add("agent", out.answer);
+  if (out.status === "awaiting_approval") showApproval(out);
+  refreshOrders();
+  refreshMetrics();
+}
+
+async function send() {
+  const text = $("input").value.trim();
+  if (!text) return;
+  $("input").value = "";
+  add("user", text);
+  const res = await post("/api/chat", { session, message: text });
+  handle(res);
+}
+
+async function refreshOrders() {
+  const rows = await (await fetch("/api/orders")).json();
+  const tbody = $("orders");
+  if (!Array.isArray(rows) || rows.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" class="hint">暂无订单</td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map((o) => `<tr>
+    <td>${o.id}</td><td>${o.part_id}</td><td>${o.supplier_id}</td><td>${o.qty}</td>
+    <td>${o.unit_price}</td><td><span class="badge ${o.status}">${o.status}</span></td></tr>`).join("");
+}
+
+async function refreshMetrics() {
+  if (!session) return;
+  const data = await (await fetch("/api/trace?session=" + encodeURIComponent(session))).json();
+  const s = data.summary || {};
+  const u = s.usage || {};
+  $("metrics").innerHTML = `
+    <div class="metric"><span>状态</span><b>${s.status || "-"}</b></div>
+    <div class="metric"><span>步数</span><b>${s.steps ?? "-"}</b></div>
+    <div class="metric"><span>工具调用</span><b>${s.tool_calls ?? "-"}</b></div>
+    <div class="metric"><span>输入 tokens</span><b>${u.prompt_tokens ?? "-"}</b></div>
+    <div class="metric"><span>输出 tokens</span><b>${u.completion_tokens ?? "-"}</b></div>
+    <div class="metric"><span>耗时</span><b>${s.elapsed_s ?? "-"}s</b></div>`;
+}
+
+$("send").onclick = send;
+$("input").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+add("agent", "你好，我是采购 Agent。可以让我补货、查库存、比价、下单；写操作会先请求你的审批。");
+refreshOrders();

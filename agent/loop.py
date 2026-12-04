@@ -234,7 +234,9 @@ def _llm(messages):
         except urllib.error.HTTPError as e:
             body = e.read().decode(errors="replace")
             if e.code == 400:
-                raise RuntimeError("LLM400: %s" % body[:500])
+                tail = [{"role": m.get("role"), "tc": [c["id"] for c in (m.get("tool_calls") or [])]}
+                        for m in messages[-8:]]
+                raise RuntimeError("LLM400: %s | tail=%s" % (body[:300], json.dumps(tail, ensure_ascii=False)))
             if attempt == 3:
                 raise
             time.sleep(3 * (attempt + 1))

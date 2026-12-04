@@ -157,6 +157,15 @@ ls logs/runs/            # trace + summary
 | 状态查询 | `list_orders` 工具；同一会话内可查“刚才那单” |
 | 验证 | `evals/run_multiturn.py`：追问、下单、驳回换供应商、状态查询 **4/4** |
 
+## 本地 Web UI
+
+```bash
+python -m webapp.server
+# 打开 http://127.0.0.1:8080
+```
+
+零依赖：聊天、追问、审批/驳回、订单表、每步 token/耗时。写操作会先弹审批卡片，批准后才下单。
+
 ## M10 已完成（记忆 + 交付）
 
 | 能力 | 实现 |
