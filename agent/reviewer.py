@@ -18,9 +18,14 @@ def review(request, answer, orders):
     req = urllib.request.Request(API, data=body, headers={
         "Authorization": "Bearer " + _key(), "Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=120) as r:
-        content = json.loads(r.read().decode())["choices"][0]["message"]["content"]
+        data = json.loads(r.read().decode())
+    content = data["choices"][0]["message"]["content"]
+    usage = data.get("usage") or {}
     try:
         start, end = content.index("{"), content.rindex("}") + 1
-        return json.loads(content[start:end])
+        out = json.loads(content[start:end])
     except Exception:
-        return {"ok": False, "issues": "unparseable review: " + content[:200]}
+        out = {"ok": False, "issues": "unparseable review: " + content[:200]}
+    out["usage"] = {"prompt_tokens": usage.get("prompt_tokens", 0),
+                    "completion_tokens": usage.get("completion_tokens", 0)}
+    return out
