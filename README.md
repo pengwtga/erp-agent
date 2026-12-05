@@ -180,11 +180,30 @@ python -m webapp.server
 | 交付 | `Dockerfile`、`docker-compose.yml`（erp + agent profile）、`agent/demo.py` |
 | CI | `.github/workflows/ci.yml`：单测 + oracle；有 secret 时跑一条 agent 冒烟 |
 
-## M11 计划
+## M11 已完成（指标 / 多 Agent 实验 / 面试材料）
 
-1. 多 Agent（先做配对实验再决定）
-2. 成本/延迟指标接入 README
-3. 面试材料（架构图、追问清单）
+### 指标（93 次运行）
+
+| 状态 | 运行数 | 平均步数 | 平均工具调用 | 平均 tokens | 平均耗时 |
+|---|---|---|---|---|---|
+| done | 92 | 4.6 | 4.9 | 11,236 | 15.3s |
+| awaiting_info | 1 | 4.0 | 5.0 | 8,479 | 6.5s |
+
+tokens 中位数 7,494，p95 25,652；生成命令：`python tools/report_metrics.py`。
+
+### 多 Agent 配对实验（Reviewer）
+
+| 请求 | 单 Agent | +Reviewer | 单 tokens | 评审后 tokens |
+|---|---|---|---|---|
+| P1 补 50 | ✅ | ✅ | 9,013 | 10,755 |
+| P1 补 200 | ✅ | ✅ | 8,826 | 11,000 |
+| P1+P5 补到安全线 | ✅ | ✅ | 12,357 | 22,345 |
+
+成功率 3/3 vs 3/3，tokens **+46%**，没有收益 → **不引入多 Agent**。
+
+### 面试材料
+
+[docs/interview.md](docs/interview.md)：30 秒版本、架构图、数字、十个追问、5 分钟演示脚本、诚实边界。
 
 ## 说明
 
