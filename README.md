@@ -193,7 +193,7 @@ python -m webapp.server
 
 tokens 中位数 7,494，p95 25,652；生成命令：`python tools/report_metrics.py`。
 
-### 多 Agent 配对实验（Reviewer）
+### 多 Agent 配对实验（Reviewer，pilot n=3）
 
 | 请求 | 单 Agent | +Reviewer | 单 tokens | 评审后 tokens |
 |---|---|---|---|---|
@@ -201,7 +201,9 @@ tokens 中位数 7,494，p95 25,652；生成命令：`python tools/report_metric
 | P1 补 200 | ✅ | ✅ | 8,826 | 11,000 |
 | P1+P5 补到安全线 | ✅ | ✅ | 12,357 | 22,345 |
 
-成功率 3/3 vs 3/3，tokens **+46%**，没有收益 → **不引入多 Agent**。
+成功率 3/3 vs 3/3，tokens **+46%**，没有收益 → **暂不引入多 Agent**。
+
+> 注意：n=3、且都是简单任务（单 Agent 本来就 3/3），存在天花板效应；这只能说明“简单任务上不值得”，**不能排除难任务上的收益**。要下结论需要 12–20 条含难例的任务 × 3 次重复。
 
 ### 面试材料
 
