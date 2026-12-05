@@ -28,6 +28,7 @@ Use tools to check inventory, supplier status and price. Rules:
 - If the part or supplier is missing and cannot be inferred, call ask_user.
 - When the user states a durable preference (default supplier, budget, approval habit), call remember with scope="global".
 - Before choosing a supplier, check known preferences (they are injected at session start) and call recall if unsure.
+- Before creating an order, call list_orders and check the projected stock (inventory + open orders). Never re-order a part that already has an open order covering its gap.
 - One approval authorizes exactly one write. Call finish with a concise answer when done.
 - Only order parts whose inventory is below safety stock.
 - A single order quantity must be between 1 and 1000; larger requests need to be split or refused.
@@ -360,14 +361,10 @@ def _drive_loop(messages, max_steps, session_id, client):
                 if not items:
                     text = "ERROR: empty plan"
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
-                    for extra in calls[idx + 1:]:
-                        messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                     continue
                 if total > BUDGET:
                     text = "ERROR: plan total %.2f exceeds budget %.2f" % (total, BUDGET)
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
-                    for extra in calls[idx + 1:]:
-                        messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                     continue
                 _transition(session_id, "PLANNED", "plan with %d items, total %.2f" % (len(items), total))
                 out = _approve("batch_purchase", args.get("summary", ""), {"plan": items, "total": total})
@@ -392,8 +389,6 @@ def _drive_loop(messages, max_steps, session_id, client):
                 _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name,
                                     "ok": not text.startswith("ERROR"), "args": str(args)[:200]})
                 history.append((step + 1, name, args, text[:300]))
-                for extra in calls[idx + 1:]:
-                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                 continue
             if name == "request_approval":
                 out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
@@ -414,8 +409,6 @@ def _drive_loop(messages, max_steps, session_id, client):
                 tools += 1
                 _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name, "ok": True})
                 history.append((step + 1, name, args, text[:300]))
-                for extra in calls[idx + 1:]:
-                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                 continue
             if name == "recall":
                 out = _recall(session_id, args.get("key"))
@@ -424,8 +417,6 @@ def _drive_loop(messages, max_steps, session_id, client):
                 tools += 1
                 _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1, "kind": "tool", "tool": name, "ok": True})
                 history.append((step + 1, name, args, text[:300]))
-                for extra in calls[idx + 1:]:
-                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
                 continue
             try:
                 if name == "cancel_purchase_order":

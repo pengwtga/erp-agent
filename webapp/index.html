@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
 <title>ERP 采购 Agent · 本地演示</title>
 <style>
   :root { --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc; --accent:#1f4e79; --ok:#15803d; --bad:#b91c1c; }
@@ -49,6 +50,7 @@
 <header>
   <h1>ERP 采购 Agent</h1>
   <span>本地演示 · Mock ERP · 人工审批 · 对账</span>
+  <button class="ghost" id="newchat" style="margin-left:auto">新会话</button>
 </header>
 <main>
   <section id="chat" class="card">
@@ -142,8 +144,16 @@ async function send() {
   if (!text) return;
   $("input").value = "";
   add("user", text);
-  const res = await post("/api/chat", { session, message: text });
-  handle(res);
+  add("agent", "思考中…");
+  const thinking = messages.lastChild;
+  try {
+    const res = await post("/api/chat", { session, message: text });
+    thinking.remove();
+    handle(res);
+  } catch (e) {
+    thinking.remove();
+    add("agent", "请求失败：" + e.message + "（检查本地服务是否在跑）");
+  }
 }
 
 async function refreshOrders() {
@@ -172,7 +182,21 @@ async function refreshMetrics() {
     <div class="metric"><span>耗时</span><b>${s.elapsed_s ?? "-"}s</b></div>`;
 }
 
+const newChatBtn = $("newchat");
+if (newChatBtn) newChatBtn.onclick = () => {
+  session = "";
+  localStorage.removeItem("erp_session");
+  messages.innerHTML = "";
+  clearApproval();
+  add("agent", "新会话开始。长期偏好仍然保留（跨会话记忆）。");
+  refreshOrders();
+};
+
 $("send").onclick = send;
 $("input").addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+window.addEventListener("error", (e) => add("agent", "页面错误：" + e.message));
 add("agent", "你好，我是采购 Agent。可以让我补货、查库存、比价、下单；写操作会先请求你的审批。");
 refreshOrders();
+</script>
+</body>
+</html>

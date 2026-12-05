@@ -166,6 +166,10 @@ python -m webapp.server
 
 零依赖：聊天、追问、审批/驳回、订单表、每步 token/耗时。写操作会先弹审批卡片，批准后才下单。
 
+## 修复：在途订单导致重复下单
+
+`list_alerts` / `get_inventory` 现在返回 `on_order` 与 `projected = 现有库存 + 在途订单`，低于安全库存的判断用 `projected`；Agent 下单前会先查 `list_orders`，已有在途订单覆盖缺口时不再重复下单。回归见 `evals/run_multiturn.py` 的 `alerts_skip_ordered` / `no_duplicate_order`（6/6）。
+
 ## M10 已完成（记忆 + 交付）
 
 | 能力 | 实现 |

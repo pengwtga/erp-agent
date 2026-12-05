@@ -76,6 +76,22 @@ out = run_turn(sid, "刚才那单什么状态？")
 ans = (out.get("answer") or "")
 check("status_query", "created" in ans.lower() or "创建" in ans, ans[:60])
 
+# 4) open order must be counted as projected stock (no duplicate re-order)
+db.reset(dbp)
+conn = sqlite3.connect(dbp)
+conn.execute("INSERT INTO purchase_orders (part_id,supplier_id,qty,unit_price,status,approval_id,created_at) "
+             "VALUES ('P1','S1',50,899.0,'created','SEED',datetime('now'))")
+conn.commit(); conn.close()
+sid = create_session()
+import urllib.request
+alerts = json.loads(urllib.request.urlopen(os.environ["ERP_URL"] + "/inventory/alerts").read())
+check("alerts_skip_ordered", all(a.get("part_id") != "P1" for a in alerts), str(alerts))
+out = run_turn(sid, "P1 还需要补吗？")
+conn = sqlite3.connect(dbp)
+cnt = conn.execute("SELECT COUNT(*) FROM purchase_orders WHERE part_id='P1'").fetchone()[0]
+conn.close()
+check("no_duplicate_order", cnt == 1, "count=%s" % cnt)
+
 httpd.shutdown()
 print("\n%d/%d multi-turn checks passed" % (passed, total))
 sys.exit(0 if passed == total else 1)

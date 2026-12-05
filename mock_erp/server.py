@@ -46,15 +46,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if u.path == "/inventory/alerts":
                 rows = conn.execute(
-                    "SELECT i.part_id, SUM(i.qty) AS qty, p.safety_stock, p.name "
-                    "FROM inventory i JOIN parts p ON p.id = i.part_id "
-                    "GROUP BY i.part_id HAVING SUM(i.qty) < p.safety_stock "
+                    "SELECT i.part_id, SUM(i.qty) AS qty, COALESCE(o.open_qty, 0) AS on_order, "
+                    "       SUM(i.qty) + COALESCE(o.open_qty, 0) AS projected, "
+                    "       p.safety_stock, p.name "
+                    "FROM inventory i "
+                    "JOIN parts p ON p.id = i.part_id "
+                    "LEFT JOIN (SELECT part_id, SUM(qty) AS open_qty FROM purchase_orders "
+                    "           WHERE status = 'created' GROUP BY part_id) o ON o.part_id = i.part_id "
+                    "GROUP BY i.part_id "
+                    "HAVING SUM(i.qty) + COALESCE(o.open_qty, 0) < p.safety_stock "
                     "ORDER BY i.part_id").fetchall()
                 return self._send(200, [dict(r) for r in rows])
             if u.path.startswith("/inventory/"):
                 pid = u.path.split("/")[2]
                 rows = conn.execute(
-                    "SELECT i.part_id, i.supplier_id, i.qty, p.safety_stock "
+                    "SELECT i.part_id, i.supplier_id, i.qty, p.safety_stock, "
+                    "       (SELECT COALESCE(SUM(qty), 0) FROM purchase_orders "
+                    "        WHERE part_id = i.part_id AND status = 'created') AS on_order "
                     "FROM inventory i JOIN parts p ON p.id = i.part_id WHERE i.part_id = ?",
                     (pid,)).fetchall()
                 if not rows:
