@@ -159,6 +159,16 @@ ls logs/runs/            # trace + summary
 
 文档：[设计方案](docs/design.md) · [面试材料](docs/interview.md)
 
+## 工具注册表
+
+`tool_registry.py` 是唯一的工具定义来源，同时导出：
+
+- `openai_tools()`：给 Agent loop 的 function schema
+- `mcp_tools()`：给 MCP server 的 `tools/list`
+- `guard(name, state, args)`：写操作必须具备 `approval_id` 且处于 `EXECUTING/RECONCILING`，否则代码层直接拒绝
+
+System prompt 只保留策略，不再写死工具名。
+
 ## 本地 Web UI
 
 ```bash

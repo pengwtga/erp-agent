@@ -20,69 +20,21 @@ RUNS_DIR.mkdir(parents=True, exist_ok=True)
 COMPACT_TOKENS = int(os.environ.get("COMPACT_TOKENS", "6000"))
 
 SYSTEM = """You are a procurement agent for a data-center spare-parts warehouse.
-Use tools to check inventory, supplier status and price. Rules:
+Use the provided tools to check inventory, supplier status and price. Rules:
 - Never invent data; every number must come from a tool result.
-- Before ANY write (create/cancel purchase order) you MUST call request_approval.
+- Before ANY write you must obtain human approval; the runtime rejects writes without an approved approval_id.
 - If the supplier is inactive, the part is missing, or the request is ambiguous, do NOT write.
-- If the user does not specify a quantity, call ask_user; never infer the quantity yourself.
-- If the part or supplier is missing and cannot be inferred, call ask_user.
-- When the user states a durable preference (default supplier, budget, approval habit), call remember with scope="global".
-- Before choosing a supplier, check known preferences (they are injected at session start) and call recall if unsure.
-- Before creating an order, call list_orders and check the projected stock (inventory + open orders). Never re-order a part that already has an open order covering its gap.
-- One approval authorizes exactly one write. Call finish with a concise answer when done.
-- Only order parts whose inventory is below safety stock.
-- A single order quantity must be between 1 and 1000; larger requests need to be split or refused.
-- For a batch/multi-part request, call submit_plan with every item and the total cost; after approval call execute_plan once. Do not create orders one by one for a batch.
-- If execute_plan returns reconcile.ok = false, call submit_plan again with ONLY the missing items; never repeat successful ones."""
+- If a required slot (quantity, part, supplier) is missing, ask the user; never infer it.
+- Durable preferences should be remembered and reused across sessions.
+- Before ordering, check open orders and projected stock; never duplicate an in-flight replenishment.
+- One approval authorizes exactly one write.
+- Only order parts below safety stock; a single order quantity must be between 1 and 1000.
+- For a batch request, produce a plan with a total cost and execute it once after approval. If reconciliation reports missing items, plan only those.
+- Choose tools from their descriptions and the current state; the runtime enforces approval and allowed states."""
 
-TOOLS = [
-    {"type": "function", "function": {"name": "list_alerts", "description": "List parts below safety stock.",
-     "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {"name": "get_inventory", "description": "Inventory rows for a part.",
-     "parameters": {"type": "object", "properties": {"part_id": {"type": "string"}}, "required": ["part_id"]}}},
-    {"type": "function", "function": {"name": "get_supplier", "description": "Supplier profile.",
-     "parameters": {"type": "object", "properties": {"supplier_id": {"type": "string"}}, "required": ["supplier_id"]}}},
-    {"type": "function", "function": {"name": "get_price", "description": "Unit price for part/supplier.",
-     "parameters": {"type": "object", "properties": {"part_id": {"type": "string"}, "supplier_id": {"type": "string"}},
-                    "required": ["part_id", "supplier_id"]}}},
-    {"type": "function", "function": {"name": "request_approval", "description": "Request human approval before a write. Returns an approval_id and pauses the run.",
-     "parameters": {"type": "object", "properties": {
-         "purpose": {"type": "string"}, "summary": {"type": "string"},
-         "payload": {"type": "object"}}, "required": ["purpose", "summary"]}}},
-    {"type": "function", "function": {"name": "create_purchase_order", "description": "Create a PO. Requires approval_id from request_approval.",
-     "parameters": {"type": "object", "properties": {
-         "part_id": {"type": "string"}, "supplier_id": {"type": "string"},
-         "qty": {"type": "integer"}, "approval_id": {"type": "string"}},
-         "required": ["part_id", "supplier_id", "qty", "approval_id"]}}},
-    {"type": "function", "function": {"name": "cancel_purchase_order", "description": "Cancel a PO (needs approval_id).",
-     "parameters": {"type": "object", "properties": {"order_id": {"type": "integer"}, "approval_id": {"type": "string"}},
-                    "required": ["order_id", "approval_id"]}}},
-    {"type": "function", "function": {"name": "submit_plan",
-     "description": "Submit a batch purchase plan for one approval. items: [{part_id,supplier_id,qty,unit_price}]; total_cost must equal sum(qty*unit_price).",
-     "parameters": {"type": "object", "properties": {
-         "summary": {"type": "string"},
-         "items": {"type": "array", "items": {"type": "object", "properties": {
-             "part_id": {"type": "string"}, "supplier_id": {"type": "string"},
-             "qty": {"type": "integer"}, "unit_price": {"type": "number"}},
-             "required": ["part_id", "supplier_id", "qty", "unit_price"]}},
-         "total_cost": {"type": "number"}}, "required": ["summary", "items", "total_cost"]}}},
-    {"type": "function", "function": {"name": "execute_plan",
-     "description": "Execute the approved batch plan. Requires the approval_id returned by submit_plan.",
-     "parameters": {"type": "object", "properties": {"approval_id": {"type": "string"}}, "required": ["approval_id"]}}},
-    {"type": "function", "function": {"name": "remember", "description": "Store a fact or preference. scope=session lasts this conversation; scope=global persists across sessions.",
-     "parameters": {"type": "object", "properties": {
-         "key": {"type": "string"}, "value": {"type": "string"},
-         "scope": {"type": "string", "enum": ["session", "global"]}}, "required": ["key", "value"]}}},
-    {"type": "function", "function": {"name": "recall", "description": "Read stored facts/preferences. Omit key to list all.",
-     "parameters": {"type": "object", "properties": {"key": {"type": "string"}}}}},
-    {"type": "function", "function": {"name": "list_orders", "description": "List purchase orders with id, part, supplier, qty, status.",
-     "parameters": {"type": "object", "properties": {}}}},
-    {"type": "function", "function": {"name": "ask_user", "description": "Ask the human for missing required information, then pause the run.",
-     "parameters": {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}}},
-    {"type": "function", "function": {"name": "finish", "description": "Finish with a concise answer.",
-     "parameters": {"type": "object", "properties": {"answer": {"type": "string"}}, "required": ["answer"]}}},
-]
+from tool_registry import openai_tools, guard, ToolError
 
+TOOLS = openai_tools()
 
 def _key():
     p = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "code-fix-agent", ".env")
@@ -96,6 +48,13 @@ def _db():
     conn.execute("CREATE TABLE IF NOT EXISTS transitions (session_id TEXT, ts TEXT, from_state TEXT, to_state TEXT, detail TEXT)")
     conn.execute("CREATE TABLE IF NOT EXISTS memory (scope TEXT, key TEXT, value TEXT, ts TEXT, PRIMARY KEY (scope, key))")
     return conn
+
+
+def _state(session_id):
+    conn = _db()
+    row = conn.execute("SELECT state FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    conn.close()
+    return row[0] if row else "NEW"
 
 
 def _transition(session_id, to_state, detail=""):
@@ -340,6 +299,18 @@ def _drive_loop(messages, max_steps, session_id, client):
                 args = json.loads(call["function"].get("arguments") or "{}")
             except json.JSONDecodeError:
                 args = {}
+            try:
+                guard(name, _state(session_id), args)
+            except ToolError as e:
+                text = "ERROR: %s" % e
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
+                tools += 1
+                _trace(session_id, {"seg": segment, "seq": base + step + 1, "step": step + 1,
+                                    "kind": "tool", "tool": name, "ok": False, "args": str(args)[:200]})
+                history.append((step + 1, name, args, text[:300]))
+                for extra in calls[idx + 1:]:
+                    messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped"})
+                continue
             if name == "ask_user":
                 q = args.get("question", "Could you provide more details?")
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": q})
