@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="470" viewBox="0 0 980 470" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="980" height="470" fill="#f8fafc"/>
+  <text x="30" y="34" font-size="20" font-weight="700" fill="#0f172a">ERP 采购 Agent · 架构</text>
+
+  <!-- UI -->
+  <rect x="30" y="60" width="170" height="56" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="115" y="84" text-anchor="middle" font-size="13" fill="#0f172a">Web UI / CLI</text>
+  <text x="115" y="103" text-anchor="middle" font-size="11" fill="#64748b">聊天 · 审批 · 订单</text>
+
+  <!-- Loop -->
+  <rect x="30" y="150" width="250" height="150" rx="10" fill="#fff" stroke="#1f4e79" stroke-width="2"/>
+  <text x="45" y="174" font-size="13" font-weight="700" fill="#1f4e79">Agent Loop</text>
+  <text x="45" y="196" font-size="11" fill="#334155">状态机 REQUESTED→…→DONE</text>
+  <text x="45" y="216" font-size="11" fill="#334155">上下文压缩 / 步数预算</text>
+  <text x="45" y="236" font-size="11" fill="#334155">会话记忆（session / global）</text>
+  <text x="45" y="256" font-size="11" fill="#334155">计划 submit_plan / execute_plan</text>
+  <text x="45" y="276" font-size="11" fill="#334155">对账 reconcile</text>
+
+  <!-- MCP client -->
+  <rect x="330" y="170" width="130" height="56" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="395" y="194" text-anchor="middle" font-size="13" fill="#0f172a">MCP Client</text>
+  <text x="395" y="212" text-anchor="middle" font-size="11" fill="#64748b">tools/list · call</text>
+
+  <!-- MCP server -->
+  <rect x="510" y="150" width="170" height="100" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="595" y="174" text-anchor="middle" font-size="13" fill="#0f172a">MCP Server</text>
+  <text x="595" y="194" text-anchor="middle" font-size="11" fill="#64748b">6 tools + annotations</text>
+  <text x="595" y="212" text-anchor="middle" font-size="11" fill="#64748b">read / write / destructive</text>
+  <text x="595" y="230" text-anchor="middle" font-size="11" fill="#64748b">approval_id 必填</text>
+
+  <!-- ERP -->
+  <rect x="730" y="150" width="210" height="100" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="835" y="174" text-anchor="middle" font-size="13" fill="#0f172a">Mock ERP（SQLite）</text>
+  <text x="835" y="194" text-anchor="middle" font-size="11" fill="#64748b">inventory / suppliers / prices</text>
+  <text x="835" y="212" text-anchor="middle" font-size="11" fill="#64748b">purchase_orders</text>
+  <text x="835" y="230" text-anchor="middle" font-size="11" fill="#64748b">幂等键 + append-only 审计</text>
+
+  <!-- state db -->
+  <rect x="30" y="340" width="220" height="70" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="140" y="364" text-anchor="middle" font-size="13" fill="#0f172a">Approval / Session / Memory</text>
+  <text x="140" y="384" text-anchor="middle" font-size="11" fill="#64748b">SQLite：状态、消息、偏好</text>
+  <text x="140" y="400" text-anchor="middle" font-size="11" fill="#64748b">跨进程 resume</text>
+
+  <!-- trace -->
+  <rect x="300" y="340" width="180" height="70" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="390" y="364" text-anchor="middle" font-size="13" fill="#0f172a">Trace</text>
+  <text x="390" y="384" text-anchor="middle" font-size="11" fill="#64748b">每步 steps / tokens / ms</text>
+  <text x="390" y="400" text-anchor="middle" font-size="11" fill="#64748b">summary 聚合</text>
+
+  <!-- reconciler -->
+  <rect x="530" y="340" width="180" height="70" rx="10" fill="#fff" stroke="#cbd5e1"/>
+  <text x="620" y="364" text-anchor="middle" font-size="13" fill="#0f172a">Reconciler</text>
+  <text x="620" y="384" text-anchor="middle" font-size="11" fill="#64748b">订单存在 / 数量 / 价格 / 状态</text>
+  <text x="620" y="400" text-anchor="middle" font-size="11" fill="#64748b">失败只补缺失项</text>
+
+  <!-- arrows -->
+  <defs><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0,0 L0,6 L9,3 z" fill="#64748b"/></marker></defs>
+  <line x1="115" y1="116" x2="115" y2="150" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="280" y1="210" x2="330" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="460" y1="198" x2="510" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="680" y1="198" x2="730" y2="198" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="140" y1="300" x2="140" y2="340" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="280" y1="250" x2="300" y2="340" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <line x1="700" y1="250" x2="620" y2="340" stroke="#64748b" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="470" y="135" font-size="11" fill="#64748b">JSON-RPC over stdio</text>
+</svg>
