@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="450" viewBox="0 0 1220 450" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
-  <rect width="1220" height="450" fill="#f8fafc"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="490" viewBox="0 0 1220 490" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="1220" height="490" fill="#f8fafc"/>
   <text x="30" y="30" font-size="18" font-weight="700" fill="#0f172a">runs.state machine (one run)</text>
 
   <defs>
@@ -62,7 +62,7 @@
   <rect x="190" y="235" width="150" height="48" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
   <text x="265" y="264" text-anchor="middle" font-size="12" fill="#0f172a">AWAITING_INFO</text>
   <path d="M190,259 C145,259 195,175 225,143" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
-  <text x="122" y="220" font-size="10" fill="#b45309">next message</text>
+  <text x="58" y="210" font-size="10" fill="#b45309">next message</text>
 
   <!-- rejected -->
   <line x1="635" y1="132" x2="635" y2="232" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
@@ -76,11 +76,15 @@
   <path d="M825,132 C825,270 920,320 990,337" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
   <text x="836" y="250" font-size="10" fill="#b45309">max_steps / error</text>
 
+  <!-- new message in the same session: DONE -> REQUESTED (route below everything) -->
+  <path d="M1160,132 L1160,410 L160,410 L160,132 L210,132" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
+  <text x="660" y="428" text-anchor="middle" font-size="10" fill="#b45309">new message in same session: DONE -&gt; REQUESTED</text>
+
   <!-- legend -->
   <line x1="30" y1="420" x2="70" y2="420" stroke="#475569" stroke-width="1.5"/>
-  <text x="78" y="424" font-size="10" fill="#475569">normal flow</text>
+  <text x="78" y="462" font-size="10" fill="#475569">normal flow</text>
   <line x1="180" y1="420" x2="220" y2="420" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4"/>
-  <text x="228" y="424" font-size="10" fill="#b45309">branch / retry</text>
-  <text x="360" y="424" font-size="10" fill="#64748b">writes only in EXECUTING / RECONCILING; finish can reach DONE from REQUESTED / EXECUTING / RECONCILING</text>
-  <text x="30" y="444" font-size="10" fill="#64748b">branch: REQUESTED -> AWAITING_APPROVAL via request_approval (single write)</text>
+  <text x="228" y="462" font-size="10" fill="#b45309">branch / retry</text>
+  <text x="360" y="462" font-size="10" fill="#64748b">writes only in EXECUTING / RECONCILING; finish can reach DONE from REQUESTED / EXECUTING / RECONCILING</text>
+  <text x="30" y="478" font-size="10" fill="#64748b">branch: REQUESTED -> AWAITING_APPROVAL via request_approval (single write)</text>
 </svg>

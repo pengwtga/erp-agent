@@ -16,6 +16,8 @@
 
 ![runs.state 状态机](state-machine.png)
 
+补充一条图里用底部虚线表示的边：**同一会话里再来一条用户消息时，`runs.state` 从 `DONE` 回到 `REQUESTED`**，session/run id 不变。
+
 约束：写工具（`create_purchase_order` / `cancel_purchase_order` / `execute_plan`）只允许在 `EXECUTING` 或 `RECONCILING`。
 
 ## 3. `local_approvals.status`
@@ -74,6 +76,7 @@ ERP approvals 1 ─── N 子审批        (AP-x-0 … AP-x-(N-1))
 | 8 | 人批准 | EXECUTING | AP-b `approved` | AP-b `approved` |
 | 9 | `execute_plan(AP-b)` | RECONCILING | AP-b `approved` | AP-b `used`；P5 订单 created |
 | 10 | `finish` | DONE | — | — |
+| 11 | 同一会话再来一条消息 | DONE → REQUESTED | — | — |
 
 ### 关键点
 
@@ -97,7 +100,59 @@ ERP approvals 1 ─── N 子审批        (AP-x-0 … AP-x-(N-1))
 | `resume(approved)` | EXECUTING | AP-c approved |
 | `cancel_purchase_order(order_id, AP-c)` | EXECUTING | ERP 消费 AP-c，订单变 cancelled |
 
-## 7. 一致性与边界
+## 7. `transitions` 表记录什么
+
+**它不是写操作日志，是状态机事件日志。**
+
+唯一写入点是 `_transition(run_id, to_state, detail)`，调用者包括：
+
+- `run_turn`：新消息 → REQUESTED
+- `submit_plan` / `request_approval`：PLANNED / AWAITING_APPROVAL
+- `ask_user`：AWAITING_INFO
+- `resume`：EXECUTING / REJECTED
+- `execute_plan`：RECONCILING
+- `finish`：DONE
+- 超过步数：FAILED
+
+字段：
+
+| 字段 | 含义 |
+|---|---|
+| `session_id` | 永远是 `runs.id`，不是 approval id |
+| `from_state` | 变化前状态 |
+| `to_state` | 变化后状态 |
+| `ts` | 事件时间 |
+| `detail` | 审批 id、plan 摘要、角色等 |
+
+示例：
+
+```sql
+SELECT from_state, to_state, detail FROM transitions
+WHERE session_id = 'run-a1b2' ORDER BY ts;
+```
+
+```
+REQUESTED -> PLANNED        plan with 2 items, total 37760
+PLANNED -> AWAITING_APPROVAL AP-a
+AWAITING_APPROVAL -> EXECUTING role=approver
+EXECUTING -> RECONCILING    AP-a
+RECONCILING -> PLANNED      replan P5
+...
+DONE -> REQUESTED           new message in same session
+```
+
+用途：
+
+1. **排查卡住**：看最后一条迁移就知道停在哪个状态、为什么
+2. **审计时间线**：每步耗时 = 相邻 `ts` 相减
+3. **回放**：重建一次运行的状态序列
+
+不能做的事：
+
+- 不能反推当前状态——当前状态看 `runs.state`
+- 不是写操作日志——写操作在 ERP `audit` 和 `logs/runs/<session>.jsonl`
+
+## 8. 一致性与边界
 
 - `runs.state=EXECUTING` 的前提是本地 + ERP 都批准；如果 ERP approve 调用失败，只打印警告，本地会领先于 ERP（已知缺陷）
 - `execute_plan` 先切 `RECONCILING` 再校验 hash；如果 hash 不匹配，状态停在 `RECONCILING`，不会自动转 `FAILED`
