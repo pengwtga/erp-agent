@@ -14,24 +14,7 @@
 
 ## 2. `runs.state` 状态机
 
-```mermaid
-stateDiagram-v2
-    [*] --> NEW
-    NEW --> REQUESTED: run_turn
-    REQUESTED --> PLANNED: submit_plan
-    REQUESTED --> AWAITING_APPROVAL: request_approval
-    PLANNED --> AWAITING_APPROVAL: 审批单创建
-    REQUESTED --> AWAITING_INFO: ask_user
-    AWAITING_INFO --> REQUESTED: 下一轮用户消息
-    AWAITING_APPROVAL --> EXECUTING: resume(approved)
-    AWAITING_APPROVAL --> REJECTED: resume(rejected)
-    EXECUTING --> RECONCILING: execute_plan
-    RECONCILING --> PLANNED: 失败后重提计划
-    RECONCILING --> DONE: finish
-    EXECUTING --> DONE: finish
-    REQUESTED --> DONE: finish
-    REQUESTED --> FAILED: max_steps
-```
+![runs.state 状态机](state-machine.svg)
 
 约束：写工具（`create_purchase_order` / `cancel_purchase_order` / `execute_plan`）只允许在 `EXECUTING` 或 `RECONCILING`。
 
