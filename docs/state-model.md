@@ -14,7 +14,7 @@
 
 ## 2. `runs.state` 状态机
 
-![runs.state 状态机](state-machine.svg)
+![runs.state 状态机](state-machine.png)
 
 约束：写工具（`create_purchase_order` / `cancel_purchase_order` / `execute_plan`）只允许在 `EXECUTING` 或 `RECONCILING`。
 
