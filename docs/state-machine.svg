@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="470" viewBox="0 0 1220 470" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
-  <rect width="1220" height="470" fill="#f8fafc"/>
-  <text x="30" y="30" font-size="18" font-weight="700" fill="#0f172a">runs.state 状态机（一次运行）</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1220" height="450" viewBox="0 0 1220 450" font-family="-apple-system,Segoe UI,Microsoft YaHei,sans-serif">
+  <rect width="1220" height="450" fill="#f8fafc"/>
+  <text x="30" y="30" font-size="18" font-weight="700" fill="#0f172a">runs.state machine (one run)</text>
 
   <defs>
     <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
@@ -12,80 +12,75 @@
   </defs>
 
   <!-- main row -->
-  <g>
-    <rect x="30" y="70" width="120" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
-    <text x="90" y="101" text-anchor="middle" font-size="12" fill="#0f172a">NEW</text>
+  <rect x="30" y="80" width="120" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
+  <text x="90" y="111" text-anchor="middle" font-size="12" fill="#0f172a">NEW</text>
 
-    <rect x="190" y="70" width="150" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
-    <text x="265" y="101" text-anchor="middle" font-size="12" fill="#0f172a">REQUESTED</text>
+  <rect x="190" y="80" width="150" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
+  <text x="265" y="111" text-anchor="middle" font-size="12" fill="#0f172a">REQUESTED</text>
 
-    <rect x="380" y="70" width="130" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
-    <text x="445" y="101" text-anchor="middle" font-size="12" fill="#0f172a">PLANNED</text>
+  <rect x="380" y="80" width="130" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
+  <text x="445" y="111" text-anchor="middle" font-size="12" fill="#0f172a">PLANNED</text>
 
-    <rect x="550" y="70" width="170" height="52" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
-    <text x="635" y="101" text-anchor="middle" font-size="12" fill="#0f172a">AWAITING_APPROVAL</text>
+  <rect x="550" y="80" width="170" height="52" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+  <text x="635" y="111" text-anchor="middle" font-size="12" fill="#0f172a">AWAITING_APPROVAL</text>
 
-    <rect x="760" y="70" width="130" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
-    <text x="825" y="101" text-anchor="middle" font-size="12" fill="#0f172a">EXECUTING</text>
+  <rect x="760" y="80" width="130" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
+  <text x="825" y="111" text-anchor="middle" font-size="12" fill="#0f172a">EXECUTING</text>
 
-    <rect x="930" y="70" width="150" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
-    <text x="1005" y="101" text-anchor="middle" font-size="12" fill="#0f172a">RECONCILING</text>
+  <rect x="930" y="80" width="150" height="52" rx="10" fill="#eff6ff" stroke="#1f4e79" stroke-width="1.5"/>
+  <text x="1005" y="111" text-anchor="middle" font-size="12" fill="#0f172a">RECONCILING</text>
 
-    <rect x="1120" y="70" width="80" height="52" rx="10" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
-    <text x="1160" y="101" text-anchor="middle" font-size="12" fill="#0f172a">DONE</text>
-  </g>
+  <rect x="1120" y="80" width="80" height="52" rx="10" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/>
+  <text x="1160" y="111" text-anchor="middle" font-size="12" fill="#0f172a">DONE</text>
 
   <!-- main arrows -->
-  <line x1="152" y1="96" x2="187" y2="96" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="170" y="62" text-anchor="middle" font-size="10" fill="#475569">run_turn</text>
+  <line x1="152" y1="106" x2="187" y2="106" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="170" y="72" text-anchor="middle" font-size="10" fill="#475569">run_turn</text>
 
-  <line x1="342" y1="96" x2="377" y2="96" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="360" y="62" text-anchor="middle" font-size="10" fill="#475569">submit_plan</text>
+  <line x1="342" y1="106" x2="377" y2="106" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="360" y="72" text-anchor="middle" font-size="10" fill="#475569">submit_plan</text>
 
-  <line x1="512" y1="96" x2="547" y2="96" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="530" y="62" text-anchor="middle" font-size="10" fill="#475569">审批单</text>
+  <line x1="512" y1="106" x2="547" y2="106" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="530" y="72" text-anchor="middle" font-size="10" fill="#475569">approval created</text>
 
-  <line x1="722" y1="96" x2="757" y2="96" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="740" y="62" text-anchor="middle" font-size="10" fill="#475569">approved</text>
+  <line x1="722" y1="106" x2="757" y2="106" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="740" y="72" text-anchor="middle" font-size="10" fill="#475569">approved</text>
 
-  <line x1="892" y1="96" x2="927" y2="96" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="910" y="62" text-anchor="middle" font-size="10" fill="#475569">execute_plan</text>
+  <line x1="892" y1="106" x2="927" y2="106" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="910" y="72" text-anchor="middle" font-size="10" fill="#475569">execute_plan</text>
 
-  <line x1="1082" y1="96" x2="1117" y2="96" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="1100" y="62" text-anchor="middle" font-size="10" fill="#475569">finish</text>
+  <line x1="1082" y1="106" x2="1117" y2="106" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="1100" y="72" text-anchor="middle" font-size="10" fill="#475569">finish</text>
 
-  <!-- request_approval short-circuit -->
-  <path d="M265,70 C300,26 600,26 635,70" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
-  <text x="440" y="24" text-anchor="middle" font-size="10" fill="#b45309">request_approval（单笔）</text>
-
-  <!-- replan -->
-  <path d="M1005,70 C900,8 520,8 445,70" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
-  <text x="725" y="12" text-anchor="middle" font-size="10" fill="#b45309">失败后只重提缺失项</text>
+  <!-- replan: route above the main row -->
+  <path d="M1005,80 C900,28 520,28 445,80" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
+  <text x="725" y="22" text-anchor="middle" font-size="10" fill="#b45309">replan: missing items only</text>
 
   <!-- ask_user -->
-  <line x1="265" y1="122" x2="265" y2="217" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="276" y="176" font-size="10" fill="#475569">ask_user</text>
-  <rect x="190" y="220" width="150" height="48" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
-  <text x="265" y="249" text-anchor="middle" font-size="12" fill="#0f172a">AWAITING_INFO</text>
-  <path d="M190,244 C145,244 195,160 225,128" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
-  <text x="128" y="205" font-size="10" fill="#b45309">下一轮消息</text>
+  <line x1="265" y1="132" x2="265" y2="232" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="276" y="186" font-size="10" fill="#475569">ask_user</text>
+  <rect x="190" y="235" width="150" height="48" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/>
+  <text x="265" y="264" text-anchor="middle" font-size="12" fill="#0f172a">AWAITING_INFO</text>
+  <path d="M190,259 C145,259 195,175 225,143" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
+  <text x="122" y="220" font-size="10" fill="#b45309">next message</text>
 
   <!-- rejected -->
-  <line x1="635" y1="122" x2="635" y2="217" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
-  <text x="646" y="176" font-size="10" fill="#475569">resume(rejected)</text>
-  <rect x="550" y="220" width="170" height="48" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
-  <text x="635" y="249" text-anchor="middle" font-size="12" fill="#0f172a">REJECTED</text>
+  <line x1="635" y1="132" x2="635" y2="232" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="646" y="186" font-size="10" fill="#475569">resume(rejected)</text>
+  <rect x="550" y="235" width="170" height="48" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
+  <text x="635" y="264" text-anchor="middle" font-size="12" fill="#0f172a">REJECTED</text>
 
   <!-- failed -->
-  <rect x="930" y="330" width="150" height="48" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
-  <text x="1005" y="359" text-anchor="middle" font-size="12" fill="#0f172a">FAILED</text>
-  <path d="M825,122 C825,250 920,300 990,327" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
-  <text x="836" y="235" font-size="10" fill="#b45309">max_steps / 异常</text>
+  <rect x="930" y="340" width="150" height="48" rx="10" fill="#fef2f2" stroke="#b91c1c" stroke-width="1.5"/>
+  <text x="1005" y="369" text-anchor="middle" font-size="12" fill="#0f172a">FAILED</text>
+  <path d="M825,132 C825,270 920,320 990,337" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
+  <text x="836" y="250" font-size="10" fill="#b45309">max_steps / error</text>
 
   <!-- legend -->
   <line x1="30" y1="420" x2="70" y2="420" stroke="#475569" stroke-width="1.5"/>
-  <text x="78" y="424" font-size="10" fill="#475569">正常流转</text>
-  <line x1="170" y1="420" x2="210" y2="420" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4"/>
-  <text x="218" y="424" font-size="10" fill="#b45309">分支 / 重试</text>
-  <text x="340" y="424" font-size="10" fill="#64748b">写工具只允许在 EXECUTING / RECONCILING；finish 可从 REQUESTED / EXECUTING / RECONCILING 进入 DONE</text>
+  <text x="78" y="424" font-size="10" fill="#475569">normal flow</text>
+  <line x1="180" y1="420" x2="220" y2="420" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <text x="228" y="424" font-size="10" fill="#b45309">branch / retry</text>
+  <text x="360" y="424" font-size="10" fill="#64748b">writes only in EXECUTING / RECONCILING; finish can reach DONE from REQUESTED / EXECUTING / RECONCILING</text>
+  <text x="30" y="444" font-size="10" fill="#64748b">branch: REQUESTED -> AWAITING_APPROVAL via request_approval (single write)</text>
 </svg>

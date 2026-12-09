@@ -20,37 +20,33 @@
 
 ## 3. `local_approvals.status`
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: _approve
-    pending --> approved: resume(approved)
-    pending --> rejected: resume(rejected)
+```
+pending ──resume(approved)──▶ approved
+pending ──resume(rejected)──▶ rejected
 ```
 
 它只是镜像；真正能不能写由 ERP 判断。一个 run 可以同时存在多个历史 approval，`runs.current_approval_id` 指向最新一个。
 
 ## 4. ERP `approvals.status`
 
-```mermaid
-stateDiagram-v2
-    [*] --> pending: 登记
-    pending --> approved: 人批准（+expires_at）
-    pending --> rejected: 人驳回
-    approved --> used: create/cancel 消费（used_at）
-    approved --> expired: 超过 expires_at
+```
+pending ──人批准（写 expires_at）──▶ approved
+pending ──人驳回──────────────▶ rejected
+approved ──create/cancel 消费──▶ used
+approved ──超过 expires_at─────▶ expired
 ```
 
 批量计划批准时派生 `AP-x-0 … AP-x-(N-1)` 子审批，每个只能消费一次。
 
 ## 5. 表关系
 
-```mermaid
-erDiagram
-    runs ||--o{ local_approvals : "run_id"
-    runs ||--o{ transitions : "session_id"
-    runs ||--o{ memory : "scope=run_id"
-    local_approvals ||--|| approvals : "id 相同（镜像）"
-    approvals ||--o{ approvals : "AP-x-0..N 子审批"
+```
+runs 1 ─── N local_approvals        (local_approvals.run_id)
+runs 1 ─── N transitions            (transitions.session_id = runs.id)
+runs 1 ─── N memory                 (memory.scope = run_id 或 global)
+
+local_approvals.id  ==  ERP approvals.id     （同一 id 的镜像）
+ERP approvals 1 ─── N 子审批        (AP-x-0 … AP-x-(N-1))
 ```
 
 - `local_approvals.id` 与 ERP `approvals.id` 相同，便于对照
