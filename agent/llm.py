@@ -20,6 +20,7 @@ def _key():
 def _estimate_tokens(messages):
     return sum(len(json.dumps(m, ensure_ascii=False)) for m in messages) // 4
 
+
 def _summarize(transcript):
     body = json.dumps({"model": "deepseek-flash", "temperature": 0, "max_tokens": 600,
                        "messages": [{"role": "user", "content":
@@ -44,6 +45,7 @@ def _compact(messages, session_id):
     _trace(session_id, {"kind": "compact", "before": len(messages),
                         "after": 3 + len(tail), "summary_chars": len(summary)})
     return head + [{"role": "user", "content": "[Progress summary] " + summary}] + tail
+
 
 def _llm(messages):
     body = json.dumps({"model": "deepseek-flash", "messages": messages, "tools": TOOLS,
