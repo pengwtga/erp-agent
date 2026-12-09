@@ -16,7 +16,22 @@
 
 ![runs.state 状态机](state-machine.png)
 
-补充一条图里用底部虚线表示的边：**同一会话里再来一条用户消息时，`runs.state` 从 `DONE` 回到 `REQUESTED`**，session/run id 不变。
+补充两条图里容易漏的路径：
+
+1. **同一会话里再来一条用户消息**：`runs.state` 从 `DONE` 回到 `REQUESTED`，session/run id 不变（图底部虚线）。
+2. **纯提问**：`REQUESTED → 读工具或直接回答 → finish → DONE`，不经过 `PLANNED / AWAITING_APPROVAL`，也不写（图中蓝色虚线框）。
+
+### 三种轮次入口
+
+| 轮次类型 | 入口消息 | 起始状态 |
+|---|---|---|
+| 新提问 | 用户消息 | `REQUESTED` |
+| 审批恢复 | 人的批准/驳回 | `AWAITING_APPROVAL`，不经过 `REQUESTED` |
+| 回答追问 | 用户补充 | `AWAITING_INFO → REQUESTED` |
+
+所以“每轮都从用户提问开始”不准确：只有新提问和补充追问是；审批恢复是从 `AWAITING_APPROVAL` 继续。
+
+纯提问也可能调用工具（查库存、查价格），但都是读操作；是否调用由模型决定，状态上不区分“有没有调工具”，只看是否走到 `finish`。
 
 约束：写工具（`create_purchase_order` / `cancel_purchase_order` / `execute_plan`）只允许在 `EXECUTING` 或 `RECONCILING`。
 

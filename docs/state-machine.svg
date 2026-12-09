@@ -80,6 +80,12 @@
   <path d="M1160,132 L1160,410 L160,410 L160,132 L210,132" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrowDash)"/>
   <text x="660" y="428" text-anchor="middle" font-size="10" fill="#b45309">new message in same session: DONE -&gt; REQUESTED</text>
 
+  <!-- query-only annotation -->
+  <rect x="360" y="300" width="220" height="58" rx="8" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <text x="372" y="320" font-size="10" font-weight="700" fill="#0369a1">query-only path</text>
+  <text x="372" y="336" font-size="10" fill="#0f172a">REQUESTED -&gt; DONE</text>
+  <text x="372" y="350" font-size="9" fill="#475569">read tools or answer directly; no approval</text>
+
   <!-- legend -->
   <line x1="30" y1="420" x2="70" y2="420" stroke="#475569" stroke-width="1.5"/>
   <text x="78" y="462" font-size="10" fill="#475569">normal flow</text>
