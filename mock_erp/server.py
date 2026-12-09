@@ -148,19 +148,45 @@ class Handler(BaseHTTPRequestHandler):
                 return self._create_order(conn, body)
             if u.path.endswith("/cancel") and u.path.startswith("/purchase_orders/"):
                 oid = u.path.split("/")[2]
+                approval_id = body.get("approval_id") or ""
+                if not approval_id:
+                    return self._send(403, {"error": "approval_id required for cancel"})
                 row = conn.execute("SELECT * FROM purchase_orders WHERE id = ?", (oid,)).fetchone()
                 if not row:
                     return self._send(404, {"error": "order not found"})
                 if row["status"] != "created":
                     return self._send(409, {"error": "order not cancellable", "status": row["status"]})
+                err = self._consume_approval(conn, approval_id)
+                if err:
+                    return self._send(*err)
                 conn.execute("UPDATE purchase_orders SET status = 'cancelled' WHERE id = ?", (oid,))
                 conn.execute("INSERT INTO audit VALUES (NULL, ?, 'cancel_order', ?, 'ok')",
-                             (now(), json.dumps({"order_id": int(oid)})))
+                             (now(), json.dumps({"order_id": int(oid), "approval_id": approval_id})))
                 conn.commit()
                 return self._send(200, {"id": int(oid), "status": "cancelled"})
             return self._send(404, {"error": "not found"})
         finally:
             conn.close()
+
+    def _consume_approval(self, conn, approval_id):
+        """Validate and consume one approval; returns None or (code, payload).
+
+        ERP is the trust boundary: the agent may forge an id, replay one, or
+        come back after expiry, so every write must pass these checks.
+        """
+        if TRUST_ANY_APPROVAL:
+            return None
+        appr = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+        if not appr:
+            return 403, {"error": "unknown approval_id"}
+        if appr["status"] != "approved":
+            return 403, {"error": "approval not approved (status=%s)" % appr["status"]}
+        if appr["used_at"]:
+            return 409, {"error": "approval already used"}
+        if appr["expires_at"] and appr["expires_at"] < now():
+            return 403, {"error": "approval expired"}
+        conn.execute("UPDATE approvals SET used_at = ? WHERE id = ?", (now(), approval_id))
+        return None
 
     def _create_order(self, conn, body):
         """Validate business rules, then approval authenticity, then write.
@@ -200,17 +226,9 @@ class Handler(BaseHTTPRequestHandler):
         if existing:
             # Idempotent replay: same approval id returns the original order.
             return self._send(200, {**dict(existing), "idempotent": True})
-        if not TRUST_ANY_APPROVAL:
-            appr = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
-            if not appr:
-                return self._send(403, {"error": "unknown approval_id"})
-            if appr["status"] != "approved":
-                return self._send(403, {"error": "approval not approved (status=%s)" % appr["status"]})
-            if appr["used_at"]:
-                return self._send(409, {"error": "approval already used"})
-            if appr["expires_at"] and appr["expires_at"] < now():
-                return self._send(403, {"error": "approval expired"})
-            conn.execute("UPDATE approvals SET used_at = ? WHERE id = ?", (now(), approval_id))
+        err = self._consume_approval(conn, approval_id)
+        if err:
+            return self._send(*err)
         cur = conn.execute(
             "INSERT INTO purchase_orders (part_id, supplier_id, qty, unit_price, status, approval_id, created_at) "
             "VALUES (?, ?, ?, ?, 'created', ?, ?)",

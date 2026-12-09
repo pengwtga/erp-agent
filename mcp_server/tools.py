@@ -44,8 +44,8 @@ def create_purchase_order(part_id, supplier_id, qty, approval_id):
         "part_id": part_id, "supplier_id": supplier_id, "qty": qty, "approval_id": approval_id})
 
 
-def cancel_purchase_order(order_id):
-    return _call("POST", "/purchase_orders/%s/cancel" % order_id, {})
+def cancel_purchase_order(order_id, approval_id):
+    return _call("POST", "/purchase_orders/%s/cancel" % order_id, {"approval_id": approval_id})
 
 
 from tool_registry import mcp_tools

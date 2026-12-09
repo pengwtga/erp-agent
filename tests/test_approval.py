@@ -90,6 +90,25 @@ def test_used_approval_is_rejected():
     assert code == 409 and "used" in body["error"]
 
 
+def test_cancel_requires_approval():
+    assert create("AP-cancel-1")[0] == 403  # no such approval
+    # create a real order first
+    post("/approvals", {"id": "AP-cancel-2", "total": 1, "max_items": 1})
+    post("/approvals/AP-cancel-2/approve", {})
+    code, order = create("AP-cancel-2")
+    assert code == 201
+    # cancel without approval -> rejected; order stays created
+    code, body = post("/purchase_orders/%d/cancel" % order["id"], {})
+    assert code == 403 and "approval_id" in body["error"]
+    code, body = post("/purchase_orders/%d/cancel" % order["id"], {"approval_id": "AP-forged"})
+    assert code == 403
+    # cancel with its own approved approval -> success
+    post("/approvals", {"id": "AP-cancel-3", "total": 1, "max_items": 1})
+    post("/approvals/AP-cancel-3/approve", {})
+    code, body = post("/purchase_orders/%d/cancel" % order["id"], {"approval_id": "AP-cancel-3"})
+    assert code == 200 and body["status"] == "cancelled"
+
+
 def test_two_item_plan_needs_two_child_approvals():
     post("/approvals", {"id": "AP-batch", "total": 2, "max_items": 2})
     post("/approvals/AP-batch/approve", {})

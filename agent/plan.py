@@ -1,0 +1,55 @@
+"""Plan execution and reconciliation."""
+import json
+
+from agent.store import _db, _plan_hash
+
+def _reconcile(plan, results):
+    detail = []
+    for idx, item in enumerate(plan):
+        r = results[idx]
+        if not r.get("ok"):
+            detail.append({"item": item, "status": "missing", "error": r.get("error")})
+            continue
+        order = r["order"]
+        ok = (int(order.get("qty", -1)) == int(item["qty"])
+              and abs(float(order.get("unit_price", -1)) - float(item["unit_price"])) < 1e-6
+              and order.get("status") == "created")
+        detail.append({"item": item, "order_id": order.get("id"),
+                       "status": "ok" if ok else "mismatch"})
+    return {"ok": all(d["status"] == "ok" for d in detail), "items": detail}
+
+def _execute_plan(approval_id, client):
+    """Execute the approved plan, one child approval per item.
+
+    Recomputes the plan hash first: if the plan changed after approval, the
+    approval is no longer valid and we refuse to write.
+
+    NOTE: used_at / expires_at are enforced by ERP in _create_order, not here.
+    The agent is untrusted; local state is only a fast-fail hint. Even if this
+    function skipped every check, ERP would still reject an expired/used
+    approval when each child write arrives.
+    """
+    conn = _db()
+    row = conn.execute("SELECT request, state FROM sessions WHERE id = ?", (approval_id,)).fetchone()
+    conn.close()
+    if not row:
+        raise ValueError("plan not found: %s" % approval_id)
+    payload = json.loads(row[0])["payload"]
+    if row[1] != "approved":
+        raise ValueError("plan not approved (state=%s)" % row[1])
+    plan = payload.get("plan") or []
+    expected = payload.get("plan_hash")
+    if expected and expected != _plan_hash(plan):
+        raise ValueError("plan hash mismatch: plan changed after approval")
+    results = []
+    for idx, item in enumerate(plan):
+        try:
+            out = client.call("create_purchase_order", {
+                "part_id": item["part_id"], "supplier_id": item["supplier_id"],
+                "qty": int(item["qty"]), "approval_id": "%s-%d" % (approval_id, idx)})
+            results.append({"ok": True, "order": out})
+        except Exception as e:
+            results.append({"ok": False, "item": item, "error": str(e)})
+    return {"approval_id": approval_id, "executed": len(results),
+            "failed": sum(1 for r in results if not r["ok"]), "results": results,
+            "reconcile": _reconcile(plan, results)}

@@ -159,6 +159,19 @@ ls logs/runs/            # trace + summary
 
 文档：[设计方案](docs/design.md) · [审批校验](docs/approval-validation.md) · [面试材料](docs/interview.md)
 
+## 代码结构
+
+```
+agent/
+  loop.py      258 行  编排：drive / tool dispatch / run_turn / resume
+  store.py     112 行  SQLite：sessions / transitions / memory / 本地审批 / trace
+  llm.py        69 行  LLM 调用、token 估算、上下文压缩
+  plan.py       55 行  批量执行与对账
+  prompts.py    14 行  system prompt（只写策略）
+  config.py     12 行  常量
+  mcp_client.py        stdio JSON-RPC
+```
+
 ## 工具注册表
 
 `tool_registry.py` 是唯一的工具定义来源，同时导出：
