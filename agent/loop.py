@@ -131,6 +131,11 @@ def _execute_plan(approval_id, client):
 
     Recomputes the plan hash first: if the plan changed after approval, the
     approval is no longer valid and we refuse to write.
+
+    NOTE: used_at / expires_at are enforced by ERP in _create_order, not here.
+    The agent is untrusted; local state is only a fast-fail hint. Even if this
+    function skipped every check, ERP would still reject an expired/used
+    approval when each child write arrives.
     """
     conn = _db()
     row = conn.execute("SELECT request, state FROM sessions WHERE id = ?", (approval_id,)).fetchone()
