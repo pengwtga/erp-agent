@@ -13,8 +13,9 @@ from agent.llm import _compact, _estimate_tokens, _llm
 from agent.plan import _execute_plan, _reconcile
 from agent.prompts import SYSTEM
 from agent.store import (_approve, _db, _erp_post, _global_facts, _plan_hash,
-                         _recall, _remember, _save_messages, _set_state,
-                         _state, _trace, _transition, create_session)
+                         _recall, _remember, _save_messages, _set_approval_status,
+                         _set_current_approval, _set_state, _state, _trace,
+                         _transition, create_session)
 from tool_registry import ToolError, guard, openai_tools
 
 TOOLS = openai_tools()
@@ -139,15 +140,13 @@ def _drive_loop(messages, max_steps, session_id, client):
                     messages.append({"role": "tool", "tool_call_id": call["id"], "content": text})
                     continue
                 _transition(session_id, "PLANNED", "plan with %d items, total %.2f" % (len(items), total))
-                out = _approve("batch_purchase", args.get("summary", ""), {"plan": items, "total": total})
+                out = _approve(session_id, "batch_purchase", args.get("summary", ""), {"plan": items, "total": total})
                 _transition(session_id, "AWAITING_APPROVAL", out["approval_id"])
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
                 for extra in calls[idx + 1:]:
                     messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting approval"})
-                conn = _db()
-                conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
-                             (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))
-                conn.commit(); conn.close()
+                _save_messages(session_id, messages, "awaiting_approval")
+                _set_current_approval(session_id, out["approval_id"])
                 return _pack(session_id, {"status": "awaiting_approval", "approval_id": out["approval_id"],
                         "run_id": session_id, "history": history}, usage, tools, start)
             if name == "execute_plan":
@@ -163,15 +162,13 @@ def _drive_loop(messages, max_steps, session_id, client):
                 history.append((step + 1, name, args, text[:300]))
                 continue
             if name == "request_approval":
-                out = _approve(args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
+                out = _approve(session_id, args.get("purpose", ""), args.get("summary", ""), args.get("payload") or {})
                 _transition(session_id, "AWAITING_APPROVAL", out["approval_id"])
                 messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(out, ensure_ascii=False)})
                 for extra in calls[idx + 1:]:
                     messages.append({"role": "tool", "tool_call_id": extra["id"], "content": "skipped: awaiting approval"})
-                conn = _db()
-                conn.execute("UPDATE sessions SET messages = ?, approval_id = ?, state = 'awaiting_approval' WHERE id = ?",
-                             (json.dumps(messages, ensure_ascii=False), out["approval_id"], session_id))
-                conn.commit(); conn.close()
+                _save_messages(session_id, messages, "awaiting_approval")
+                _set_current_approval(session_id, out["approval_id"])
                 return _pack(session_id, {"status": "awaiting_approval", "approval_id": out["approval_id"],
                         "run_id": session_id, "history": history}, usage, tools, start)
             if name == "remember":
@@ -210,7 +207,7 @@ def _drive_loop(messages, max_steps, session_id, client):
 
 def run_turn(session_id, message, max_steps=12):
     conn = _db()
-    row = conn.execute("SELECT messages FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    row = conn.execute("SELECT messages FROM runs WHERE id = ?", (session_id,)).fetchone()
     conn.close()
     if not row:
         raise KeyError("session not found: %s" % session_id)
@@ -229,7 +226,7 @@ def run(request, max_steps=12):
 
 def resume(run_id, approved, role="approver", comment=""):
     conn = _db()
-    row = conn.execute("SELECT messages, approval_id FROM sessions WHERE id = ?", (run_id,)).fetchone()
+    row = conn.execute("SELECT messages, current_approval_id FROM runs WHERE id = ?", (run_id,)).fetchone()
     conn.close()
     if not row:
         raise KeyError("run not found: %s" % run_id)
@@ -240,9 +237,7 @@ def resume(run_id, approved, role="approver", comment=""):
     approval_id = row[1]
     verdict = "approved" if approved else "rejected"
     _transition(run_id, "EXECUTING" if approved else "REJECTED", "role=%s" % role)
-    conn = _db()
-    conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (verdict, approval_id))
-    conn.commit(); conn.close()
+    _set_approval_status(approval_id, verdict)
     # Mirror the human decision into ERP; ERP then enforces status/expiry/use.
     try:
         _erp_post("/approvals/%s/%s" % (approval_id, "approve" if approved else "reject"), {})

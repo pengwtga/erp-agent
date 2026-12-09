@@ -1,7 +1,7 @@
 """Plan execution and reconciliation."""
 import json
 
-from agent.store import _db, _plan_hash
+from agent.store import _get_approval, _plan_hash
 
 def _reconcile(plan, results):
     detail = []
@@ -29,14 +29,12 @@ def _execute_plan(approval_id, client):
     function skipped every check, ERP would still reject an expired/used
     approval when each child write arrives.
     """
-    conn = _db()
-    row = conn.execute("SELECT request, state FROM sessions WHERE id = ?", (approval_id,)).fetchone()
-    conn.close()
-    if not row:
+    appr = _get_approval(approval_id)
+    if not appr:
         raise ValueError("plan not found: %s" % approval_id)
-    payload = json.loads(row[0])["payload"]
-    if row[1] != "approved":
-        raise ValueError("plan not approved (state=%s)" % row[1])
+    payload = json.loads(appr["payload_json"])
+    if appr["status"] != "approved":
+        raise ValueError("plan not approved (status=%s)" % appr["status"])
     plan = payload.get("plan") or []
     expected = payload.get("plan_hash")
     if expected and expected != _plan_hash(plan):

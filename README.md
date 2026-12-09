@@ -164,13 +164,24 @@ ls logs/runs/            # trace + summary
 ```
 agent/
   loop.py      258 行  编排：drive / tool dispatch / run_turn / resume
-  store.py     112 行  SQLite：sessions / transitions / memory / 本地审批 / trace
+  store.py     150 行  SQLite：runs / local_approvals / transitions / memory / trace
   llm.py        69 行  LLM 调用、token 估算、上下文压缩
   plan.py       55 行  批量执行与对账
   prompts.py    14 行  system prompt（只写策略）
   config.py     12 行  常量
   mcp_client.py        stdio JSON-RPC
 ```
+
+## Agent 侧数据模型
+
+| 表 | 实体 | 说明 |
+|---|---|---|
+| `runs` | 一次运行/会话 | `state` 生命周期、`messages` 恢复、`current_approval_id` |
+| `local_approvals` | 本地审批镜像 | 保存 plan payload 供 `execute_plan` 使用；状态以 ERP 为准 |
+| `transitions` | 状态迁移事件 | append-only，用于排查 |
+| `memory` | 会话/全局偏好 | scope=session 或 global |
+
+审批的权威记录在 ERP 的 `approvals` 表；Agent 侧只是镜像。
 
 ## 工具注册表
 
