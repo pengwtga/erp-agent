@@ -24,6 +24,7 @@ def setup_module(module):
     db_path = os.path.join(tmp, "erp.db")
     db.reset(db_path)
     server.DB_PATH = db_path
+    server.TRUST_ANY_APPROVAL = True
     HTTPD = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=HTTPD.serve_forever, daemon=True).start()
     BASE = "http://127.0.0.1:%d" % HTTPD.server_port

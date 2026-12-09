@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -16,6 +16,8 @@ DB_PATH = "erp.db"
 FAIL_WRITES = False
 FAIL_PART = None
 FAIL_ONCE = set()
+# Test/oracle escape hatch: when True, any non-empty approval_id is accepted.
+TRUST_ANY_APPROVAL = False
 
 
 def now():
@@ -82,6 +84,10 @@ class Handler(BaseHTTPRequestHandler):
                 row = conn.execute("SELECT * FROM prices WHERE part_id = ? AND supplier_id = ?",
                                    (pid, sid)).fetchone()
                 return self._send(200, dict(row)) if row else self._send(404, {"error": "price not found"})
+            if u.path.startswith("/approvals/"):
+                aid = u.path.split("/")[2]
+                row = conn.execute("SELECT * FROM approvals WHERE id = ?", (aid,)).fetchone()
+                return self._send(200, dict(row)) if row else self._send(404, {"error": "approval not found"})
             if u.path == "/purchase_orders":
                 rows = conn.execute("SELECT * FROM purchase_orders ORDER BY id").fetchall()
                 return self._send(200, [dict(r) for r in rows])
@@ -102,6 +108,42 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": "invalid json"})
         conn = self._conn()
         try:
+            if u.path == "/approvals":
+                # Register a new approval in "pending" state; the agent calls this
+                # when it asks a human, so ERP - not the agent - owns the record.
+                aid = body.get("id") or ""
+                if not aid:
+                    return self._send(422, {"error": "id required"})
+                conn.execute(
+                    "INSERT OR REPLACE INTO approvals (id,status,total,max_items,plan_hash,used_at,expires_at,created_at) "
+                    "VALUES (?, 'pending', ?, ?, ?, NULL, NULL, ?)",
+                    (aid, float(body.get("total") or 0), int(body.get("max_items") or 1),
+                     body.get("plan_hash"), now()))
+                conn.commit()
+                return self._send(201, {"id": aid, "status": "pending"})
+            if u.path.startswith("/approvals/") and u.path.endswith("/approve"):
+                # Human approval: mark parent approved and mint one child per plan item.
+                # Children are single-use, so a 2-item plan needs exactly 2 writes.
+                aid = u.path.split("/")[2]
+                row = conn.execute("SELECT * FROM approvals WHERE id = ?", (aid,)).fetchone()
+                if not row:
+                    return self._send(404, {"error": "approval not found"})
+                # Approvals are valid for 15 minutes; ERP enforces this on write.
+                expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+                conn.execute("UPDATE approvals SET status='approved', expires_at=? WHERE id=?", (expires, aid))
+                for i in range(int(row["max_items"] or 1)):
+                    if int(row["max_items"] or 1) > 1:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO approvals (id,status,total,max_items,plan_hash,used_at,expires_at,created_at) "
+                            "VALUES (?, 'approved', 0, 1, ?, NULL, ?, ?)",
+                            ("%s-%d" % (aid, i), row["plan_hash"], expires, now()))
+                conn.commit()
+                return self._send(200, {"id": aid, "status": "approved"})
+            if u.path.startswith("/approvals/") and u.path.endswith("/reject"):
+                aid = u.path.split("/")[2]
+                conn.execute("UPDATE approvals SET status='rejected' WHERE id=?", (aid,))
+                conn.commit()
+                return self._send(200, {"id": aid, "status": "rejected"})
             if u.path == "/purchase_orders":
                 return self._create_order(conn, body)
             if u.path.endswith("/cancel") and u.path.startswith("/purchase_orders/"):
@@ -151,7 +193,19 @@ class Handler(BaseHTTPRequestHandler):
         existing = conn.execute("SELECT * FROM purchase_orders WHERE approval_id = ?",
                                 (approval_id,)).fetchone()
         if existing:
+            # Idempotent replay: same approval id returns the original order.
             return self._send(200, {**dict(existing), "idempotent": True})
+        if not TRUST_ANY_APPROVAL:
+            appr = conn.execute("SELECT * FROM approvals WHERE id = ?", (approval_id,)).fetchone()
+            if not appr:
+                return self._send(403, {"error": "unknown approval_id"})
+            if appr["status"] != "approved":
+                return self._send(403, {"error": "approval not approved (status=%s)" % appr["status"]})
+            if appr["used_at"]:
+                return self._send(409, {"error": "approval already used"})
+            if appr["expires_at"] and appr["expires_at"] < now():
+                return self._send(403, {"error": "approval expired"})
+            conn.execute("UPDATE approvals SET used_at = ? WHERE id = ?", (now(), approval_id))
         cur = conn.execute(
             "INSERT INTO purchase_orders (part_id, supplier_id, qty, unit_price, status, approval_id, created_at) "
             "VALUES (?, ?, ?, ?, 'created', ?, ?)",

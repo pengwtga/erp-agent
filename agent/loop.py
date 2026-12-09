@@ -1,4 +1,5 @@
 """M3: agent loop with a real approval interrupt/resume."""
+import hashlib
 import json
 import os
 import re
@@ -67,13 +68,39 @@ def _transition(session_id, to_state, detail=""):
     conn.commit(); conn.close()
 
 
+def _plan_hash(plan):
+    """Canonical hash of a plan; approval and execution must agree on it."""
+    canonical = json.dumps(plan, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _erp_post(path, body):
+    req = urllib.request.Request(ERP + path, data=json.dumps(body).encode(), method="POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        return json.loads(r.read().decode())
+
+
 def _approve(purpose, summary, payload):
+    """Create a local approval row AND register it in ERP.
+
+    ERP owns the authoritative record: it validates status/expiry/single-use
+    when a write arrives. The local row only keeps the conversation state.
+    """
     approval_id = "AP-" + uuid.uuid4().hex[:8]
+    payload = payload or {}
+    plan = payload.get("plan") or []
+    payload["plan_hash"] = _plan_hash(plan) if plan else None
     conn = _db()
     conn.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?)",
                  (approval_id, datetime.now(timezone.utc).isoformat(), json.dumps({"purpose": purpose, "summary": summary, "payload": payload}, ensure_ascii=False),
                   "pending", "", approval_id))
     conn.commit(); conn.close()
+    try:
+        _erp_post("/approvals", {"id": approval_id, "total": payload.get("total") or 0,
+                                 "max_items": len(plan) or 1, "plan_hash": payload.get("plan_hash")})
+    except Exception as e:
+        print("warn: approval registration failed:", e)
     return {"approval_id": approval_id, "status": "pending", "summary": summary}
 
 
@@ -108,8 +135,12 @@ def _execute_plan(approval_id, client):
     payload = json.loads(row[0])["payload"]
     if row[1] != "approved":
         raise ValueError("plan not approved (state=%s)" % row[1])
+    plan = payload.get("plan") or []
+    expected = payload.get("plan_hash")
+    if expected and expected != _plan_hash(plan):
+        raise ValueError("plan hash mismatch: plan changed after approval")
     results = []
-    for idx, item in enumerate(payload.get("plan") or []):
+    for idx, item in enumerate(plan):
         try:
             out = client.call("create_purchase_order", {
                 "part_id": item["part_id"], "supplier_id": item["supplier_id"],
@@ -117,7 +148,6 @@ def _execute_plan(approval_id, client):
             results.append({"ok": True, "order": out})
         except Exception as e:
             results.append({"ok": False, "item": item, "error": str(e)})
-    plan = payload.get("plan") or []
     return {"approval_id": approval_id, "executed": len(results),
             "failed": sum(1 for r in results if not r["ok"]), "results": results,
             "reconcile": _reconcile(plan, results)}
@@ -453,6 +483,11 @@ def resume(run_id, approved, role="approver", comment=""):
     conn = _db()
     conn.execute("UPDATE sessions SET state = ? WHERE id = ?", (verdict, approval_id))
     conn.commit(); conn.close()
+    # Mirror the human decision into ERP; ERP then enforces status/expiry/use.
+    try:
+        _erp_post("/approvals/%s/%s" % (approval_id, "approve" if approved else "reject"), {})
+    except Exception as e:
+        print("warn: approval %s failed to sync to ERP: %s" % (verdict, e))
     if approved:
         note = "You may now perform exactly one write."
     elif comment:

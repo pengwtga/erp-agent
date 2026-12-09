@@ -157,7 +157,7 @@ ls logs/runs/            # trace + summary
 | 状态查询 | `list_orders` 工具；同一会话内可查“刚才那单” |
 | 验证 | `evals/run_multiturn.py`：追问、下单、驳回换供应商、状态查询 **4/4** |
 
-文档：[设计方案](docs/design.md) · [面试材料](docs/interview.md)
+文档：[设计方案](docs/design.md) · [审批校验](docs/approval-validation.md) · [面试材料](docs/interview.md)
 
 ## 工具注册表
 

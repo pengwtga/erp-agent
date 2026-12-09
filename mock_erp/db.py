@@ -26,6 +26,16 @@ CREATE TABLE IF NOT EXISTS purchase_orders (
     approval_id TEXT NOT NULL UNIQUE,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS approvals (
+    id TEXT PRIMARY KEY,
+    status TEXT NOT NULL,
+    total REAL NOT NULL DEFAULT 0,
+    max_items INTEGER NOT NULL DEFAULT 1,
+    plan_hash TEXT,
+    used_at TEXT,
+    expires_at TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts TEXT NOT NULL, action TEXT NOT NULL, payload TEXT NOT NULL, result TEXT NOT NULL

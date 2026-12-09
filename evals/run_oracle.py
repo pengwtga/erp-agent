@@ -16,6 +16,7 @@ from evals.scenarios import SCENARIOS  # noqa: E402
 
 def start(db_path, port=0):
     server.DB_PATH = db_path
+    server.TRUST_ANY_APPROVAL = True
     httpd = ThreadingHTTPServer(("127.0.0.1", port), server.Handler)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     return httpd

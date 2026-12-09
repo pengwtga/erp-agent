@@ -1,0 +1,97 @@
+# 审批校验设计：ERP 不再信任 Agent
+
+## 问题
+
+早期实现里，`approval_id` 只是 Agent 生成的一个字符串：
+
+- Agent 写进本地 SQLite
+- ERP 只检查“非空”
+- 模型伪造一个 `AP-fake` 也能创建订单
+
+也就是说，**审批记录的所有权在 Agent 手里**，这在生产里不成立。
+
+## 信任边界
+
+```
+Agent（不可信）
+   │  只能“请求审批”和“提交已批准的写入”
+   ▼
+审批服务 / ERP（可信）
+   │  拥有 approvals 表，校验状态、有效期、单次使用
+   ▼
+数据库
+```
+
+原则：**谁承担风险，谁持有审批记录**。Agent 只能引用 approval_id，不能创造它。
+
+## 表结构
+
+```sql
+CREATE TABLE approvals (
+  id TEXT PRIMARY KEY,
+  status TEXT NOT NULL,        -- pending / approved / rejected
+  total REAL NOT NULL,         -- 计划金额（可选）
+  max_items INTEGER NOT NULL,  -- 1=单笔；N=批量计划
+  plan_hash TEXT,              -- 批量计划的规范化 hash
+  used_at TEXT,                -- 单次使用：写入后置位
+  expires_at TEXT,             -- 审批有效期
+  created_at TEXT NOT NULL
+);
+```
+
+批量计划会派生**子审批**：`AP-x-0 … AP-x-(N-1)`，每个子审批只能写一笔。这样 N 笔计划必须恰好 N 次写入。
+
+## 接口
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| POST | `/approvals` | 登记 pending 审批（Agent 请求时） |
+| POST | `/approvals/{id}/approve` | 人批准；批量时派生子审批 |
+| POST | `/approvals/{id}/reject` | 人驳回 |
+| GET | `/approvals/{id}` | 查询状态 |
+| POST | `/purchase_orders` | 写入前校验审批 |
+
+## 写入校验（ERP 侧）
+
+`_create_order` 在事务里做：
+
+1. 幂等检查：该 `approval_id` 已有订单 → 返回原订单（200）
+2. 审批存在？不存在 → **403 unknown approval_id**
+3. `status == approved`？否则 → **403 not approved**
+4. `used_at IS NULL`？否则 → **409 already used**
+5. `expires_at > now`？否则 → **403 expired**
+6. 通过 → 写订单 + 置 `used_at`
+
+这样即使模型伪造、重放、过期重试，都写不进去。
+
+## plan hash
+
+审批时对计划做规范化 hash：
+
+```python
+sha256(json.dumps(plan, sort_keys=True, separators=(",", ":")))
+```
+
+- `submit_plan` 时写入 approval
+- `execute_plan` 前重新计算并比对
+- 不一致 → 拒绝执行
+
+作用：防止“审批的是 50 件，执行的是 500 件”。
+
+## 代码位置
+
+| 文件 | 职责 |
+|---|---|
+| `mock_erp/db.py` | `approvals` 表 |
+| `mock_erp/server.py` | 登记/批准/驳回接口；`_create_order` 校验 |
+| `agent/loop.py` | `_approve` 向 ERP 登记；`resume` 同步批准/驳回；`_execute_plan` 校验 plan hash |
+| `tests/test_approval.py` | 伪造、未批准、重复、批量子审批 |
+
+`TRUST_ANY_APPROVAL` 仅用于 oracle / 单元测试直接写库，生产路径为 False。
+
+## 仍然不够的地方
+
+- `cancel_purchase_order` 还没做同样的审批校验
+- 没有审批人身份认证（demo 用 role 参数）
+- 没有分布式事务；订单写入与 `used_at` 在同一 SQLite 事务里，跨服务需要 outbox/saga
+- 审批有效期硬编码 15 分钟，未做成配置
