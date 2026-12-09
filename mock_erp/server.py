@@ -163,6 +163,11 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
     def _create_order(self, conn, body):
+        """Validate business rules, then approval authenticity, then write.
+
+        Order matters: idempotent replay must return the original order before
+        the single-use check, otherwise a network retry looks like a replay attack.
+        """
         if FAIL_WRITES:
             return self._send(500, {"error": "downstream timeout (simulated)"})
         part_id = body.get("part_id")

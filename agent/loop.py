@@ -127,6 +127,11 @@ def _reconcile(plan, results):
 
 
 def _execute_plan(approval_id, client):
+    """Execute the approved plan, one child approval per item.
+
+    Recomputes the plan hash first: if the plan changed after approval, the
+    approval is no longer valid and we refuse to write.
+    """
     conn = _db()
     row = conn.execute("SELECT request, state FROM sessions WHERE id = ?", (approval_id,)).fetchone()
     conn.close()
