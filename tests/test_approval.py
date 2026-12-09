@@ -1,6 +1,7 @@
 """ERP-side approval validation: forged / pending / used / valid."""
 import json
 import os
+import sqlite3
 import tempfile
 import threading
 import urllib.error
@@ -11,12 +12,14 @@ from mock_erp import db, server
 
 BASE = None
 HTTPD = None
+DBP = None
 
 
 def setup_module():
-    global BASE, HTTPD
+    global BASE, HTTPD, DBP
     tmp = tempfile.mkdtemp()
     dbp = os.path.join(tmp, "erp.db")
+    DBP = dbp
     db.reset(dbp)
     server.DB_PATH = dbp
     server.TRUST_ANY_APPROVAL = False
@@ -65,6 +68,26 @@ def test_approved_approval_writes_once_and_is_idempotent():
     # Replay with the same approval id returns the original order, not a new one.
     code2, body2 = create("AP-ok")
     assert code2 == 200 and body2["id"] == body["id"]
+
+
+def test_expired_approval_is_rejected():
+    post("/approvals", {"id": "AP-exp", "total": 1, "max_items": 1})
+    post("/approvals/AP-exp/approve", {})
+    conn = sqlite3.connect(DBP)
+    conn.execute("UPDATE approvals SET expires_at='2000-01-01T00:00:00+00:00' WHERE id='AP-exp'")
+    conn.commit(); conn.close()
+    code, body = create("AP-exp")
+    assert code == 403 and "expired" in body["error"]
+
+
+def test_used_approval_is_rejected():
+    post("/approvals", {"id": "AP-used", "total": 1, "max_items": 1})
+    post("/approvals/AP-used/approve", {})
+    conn = sqlite3.connect(DBP)
+    conn.execute("UPDATE approvals SET used_at='2020-01-01T00:00:00+00:00' WHERE id='AP-used'")
+    conn.commit(); conn.close()
+    code, body = create("AP-used")
+    assert code == 409 and "used" in body["error"]
 
 
 def test_two_item_plan_needs_two_child_approvals():
