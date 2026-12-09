@@ -12,6 +12,7 @@ from agent.config import BUDGET, COMPACT_TOKENS, ERP, RUNS_DIR, STATE_DB, STATES
 from agent.llm import _compact, _estimate_tokens, _llm
 from agent.plan import _execute_plan, _reconcile
 from agent.prompts import SYSTEM
+from agent.skills import system_with_skill
 from agent.store import (_approve, _db, _erp_post, _global_facts, _plan_hash,
                          _recall, _remember, _save_messages, _set_approval_status,
                          _set_current_approval, _set_state, _state, _trace,
@@ -212,7 +213,7 @@ def run_turn(session_id, message, max_steps=12):
     if not row:
         raise KeyError("session not found: %s" % session_id)
     fresh = not row[0]
-    messages = json.loads(row[0]) if row[0] else [{"role": "system", "content": SYSTEM}]
+    messages = json.loads(row[0]) if row[0] else [{"role": "system", "content": system_with_skill(SYSTEM, message)}]
     if fresh:
         facts = _global_facts()
         if facts:

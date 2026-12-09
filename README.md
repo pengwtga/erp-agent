@@ -159,6 +159,10 @@ ls logs/runs/            # trace + summary
 
 文档：[设计方案](docs/design.md) · [状态模型](docs/state-model.md) · [上下文管理](docs/context-management.md) · [审批校验](docs/approval-validation.md) · [面试材料](docs/interview.md)
 
+## Skill
+
+`skills/replenish/SKILL.md` 把补货流程从 prompt 里抽出来；`agent/skills.py` 负责加载和关键词路由。Skill 只给流程建议，审批/幂等/状态机仍由运行时强制。详见 [docs/skills.md](docs/skills.md)。
+
 ## 代码结构
 
 ```
