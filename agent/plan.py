@@ -1,7 +1,26 @@
 """Plan execution and reconciliation."""
 import json
+from datetime import datetime, timezone
 
-from agent.store import _get_approval, _plan_hash
+from agent.store import _erp_get, _get_approval, _plan_hash
+
+
+def _preflight(approval_id, plan):
+    """Check every child approval before the first write.
+
+    Without this, a plan can write item 0 and then discover item 1 expired,
+    leaving a half-executed batch.
+    """
+    ids = ["%s-%d" % (approval_id, i) for i in range(len(plan))] if len(plan) > 1 else [approval_id]
+    for aid in ids:
+        appr = _erp_get("/approvals/%s" % aid)
+        if appr.get("status") != "approved":
+            raise ValueError("preflight: %s is %s" % (aid, appr.get("status")))
+        if appr.get("used_at"):
+            raise ValueError("preflight: %s already used" % aid)
+        exp = appr.get("expires_at")
+        if exp and datetime.fromisoformat(exp) < datetime.now(timezone.utc):
+            raise ValueError("preflight: %s expired" % aid)
 
 def _reconcile(plan, results):
     detail = []
@@ -39,6 +58,7 @@ def _execute_plan(approval_id, client):
     expected = payload.get("plan_hash")
     if expected and expected != _plan_hash(plan):
         raise ValueError("plan hash mismatch: plan changed after approval")
+    _preflight(approval_id, plan)
     results = []
     for idx, item in enumerate(plan):
         try:

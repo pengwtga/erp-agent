@@ -109,6 +109,29 @@ def test_cancel_requires_approval():
     assert code == 200 and body["status"] == "cancelled"
 
 
+def test_pending_approval_expires():
+    old = server.PENDING_TTL_MINUTES
+    server.PENDING_TTL_MINUTES = 0
+    try:
+        post("/approvals", {"id": "AP-stale", "total": 1, "max_items": 1})
+        code, body = post("/approvals/AP-stale/approve", {})
+        assert code == 403 and "expired" in body["error"]
+    finally:
+        server.PENDING_TTL_MINUTES = old
+
+
+def test_approval_ttl_is_configurable():
+    old = server.APPROVAL_TTL_MINUTES
+    server.APPROVAL_TTL_MINUTES = 0
+    try:
+        post("/approvals", {"id": "AP-ttl", "total": 1, "max_items": 1})
+        post("/approvals/AP-ttl/approve", {})
+        code, body = create("AP-ttl")
+        assert code == 403 and "expired" in body["error"]
+    finally:
+        server.APPROVAL_TTL_MINUTES = old
+
+
 def test_two_item_plan_needs_two_child_approvals():
     post("/approvals", {"id": "AP-batch", "total": 2, "max_items": 2})
     post("/approvals/AP-batch/approve", {})

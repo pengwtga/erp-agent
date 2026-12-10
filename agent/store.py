@@ -72,6 +72,11 @@ def _plan_hash(plan):
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def _erp_get(path):
+    with urllib.request.urlopen(ERP + path, timeout=5) as r:
+        return json.loads(r.read().decode())
+
+
 def _erp_post(path, body):
     req = urllib.request.Request(ERP + path, data=json.dumps(body).encode(), method="POST",
                                  headers={"Content-Type": "application/json"})

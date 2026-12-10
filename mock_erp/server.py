@@ -18,10 +18,27 @@ FAIL_PART = None
 FAIL_ONCE = set()
 # Test/oracle escape hatch: when True, any non-empty approval_id is accepted.
 TRUST_ANY_APPROVAL = False
+# Approval windows (minutes). Pending approvals expire too, so stale requests
+# cannot be approved days later.
+PENDING_TTL_MINUTES = int(os.environ.get("PENDING_TTL_MINUTES", "1440"))
+APPROVAL_TTL_MINUTES = int(os.environ.get("APPROVAL_TTL_MINUTES", "15"))
 
 
 def now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _plus_minutes(minutes):
+    return (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
+
+
+def _expired(value):
+    if not value:
+        return False
+    try:
+        return datetime.fromisoformat(value) < datetime.now(timezone.utc)
+    except ValueError:
+        return True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -116,9 +133,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(422, {"error": "id required"})
                 conn.execute(
                     "INSERT OR REPLACE INTO approvals (id,status,total,max_items,plan_hash,used_at,expires_at,created_at) "
-                    "VALUES (?, 'pending', ?, ?, ?, NULL, NULL, ?)",
+                    "VALUES (?, 'pending', ?, ?, ?, NULL, ?, ?)",
                     (aid, float(body.get("total") or 0), int(body.get("max_items") or 1),
-                     body.get("plan_hash"), now()))
+                     body.get("plan_hash"), _plus_minutes(PENDING_TTL_MINUTES), now()))
                 conn.commit()
                 return self._send(201, {"id": aid, "status": "pending"})
             if u.path.startswith("/approvals/") and u.path.endswith("/approve"):
@@ -128,8 +145,11 @@ class Handler(BaseHTTPRequestHandler):
                 row = conn.execute("SELECT * FROM approvals WHERE id = ?", (aid,)).fetchone()
                 if not row:
                     return self._send(404, {"error": "approval not found"})
-                # Approvals are valid for 15 minutes; ERP enforces this on write.
-                expires = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
+                if row["status"] != "pending":
+                    return self._send(409, {"error": "approval is not pending (status=%s)" % row["status"]})
+                if _expired(row["expires_at"]):
+                    return self._send(403, {"error": "pending approval expired; request a new one"})
+                expires = _plus_minutes(APPROVAL_TTL_MINUTES)
                 conn.execute("UPDATE approvals SET status='approved', expires_at=? WHERE id=?", (expires, aid))
                 for i in range(int(row["max_items"] or 1)):
                     if int(row["max_items"] or 1) > 1:
@@ -183,7 +203,7 @@ class Handler(BaseHTTPRequestHandler):
             return 403, {"error": "approval not approved (status=%s)" % appr["status"]}
         if appr["used_at"]:
             return 409, {"error": "approval already used"}
-        if appr["expires_at"] and appr["expires_at"] < now():
+        if _expired(appr["expires_at"]):
             return 403, {"error": "approval expired"}
         conn.execute("UPDATE approvals SET used_at = ? WHERE id = ?", (now(), approval_id))
         return None

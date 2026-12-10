@@ -64,6 +64,22 @@ CREATE TABLE approvals (
 
 这样即使模型伪造、重放、过期重试，都写不进去。
 
+## 有效期
+
+| 阶段 | 默认 | 配置 |
+|---|---|---|
+| pending | 24 小时 | `PENDING_TTL_MINUTES` |
+| approved | 15 分钟 | `APPROVAL_TTL_MINUTES` |
+
+规则：
+
+- 登记时写 pending 的 `expires_at`；批准时检查 pending 是否过期
+- 批准后重新写 approved 的 `expires_at`
+- 消费时检查是否过期/已使用
+- 批量子审批继承父审批的 approved 有效期
+
+**执行前 preflight**：`_execute_plan` 在写第一笔之前，逐个查询所有子审批，任一过期/已用/未批准就直接失败，避免“第一笔成功、第二笔过期”的半执行。
+
 ## plan hash
 
 审批时对计划做规范化 hash：
