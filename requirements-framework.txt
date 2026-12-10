@@ -1,0 +1,2 @@
+# Optional: LangGraph orchestration adapter
+langgraph>=1.0

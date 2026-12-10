@@ -82,7 +82,7 @@ flowchart LR
 库存投影 `projected = 现有 + 在途订单（status=created）`；告警和 Agent 都看 projected；下单前查 `list_orders`。这是实际踩到的 bug，有回归用例。
 
 **5. 评测怎么设计？**
-任务 = base commit + issue + 隐藏测试。验真要求"修复前失败、官方修复后通过"；失败分五类（欠定义/部分修复/错误修复/回归 + 2 条未细分）；重复 3 次看稳定性；覆盖审计判断隐藏测试是否真的覆盖 issue。
+任务 = base commit + issue + 隐藏测试。验真要求"修复前失败、官方修复后通过"；失败分四类（欠定义/部分修复/错误修复/回归；原 tests_fail 2 条已归入部分修复）；重复 3 次看稳定性；覆盖审计判断隐藏测试是否真的覆盖 issue。
 
 选 Pallets（werkzeug/flask）不是因为它有代表性，而是因为它是**验证方法论的最小可行环境**：纯 Python、依赖少、测试确定性无外部服务、issue 规范且多数 PR 带测试、仓库小、单次跑得快、本地不需要 Docker。代价是生态单一，失败模式集中在路由/HTTP 解析/WSGI，不能外推；扩到 50+ 时会加入 requests、pytest 等不同仓库。
 

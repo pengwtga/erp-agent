@@ -157,7 +157,7 @@ ls logs/runs/            # trace + summary
 | 状态查询 | `list_orders` 工具；同一会话内可查“刚才那单” |
 | 验证 | `evals/run_multiturn.py`：追问、下单、驳回换供应商、状态查询 **4/4** |
 
-文档：[设计方案](docs/design.md) · [状态模型](docs/state-model.md) · [上下文管理](docs/context-management.md) · [审批校验](docs/approval-validation.md) · [面试材料](docs/interview.md)
+文档：[设计方案](docs/design.md) · [框架适配](docs/framework-adapter.md) · [状态模型](docs/state-model.md) · [上下文管理](docs/context-management.md) · [审批校验](docs/approval-validation.md) · [面试材料](docs/interview.md)
 
 ## Skill
 
@@ -173,6 +173,7 @@ agent/
   plan.py       55 行  批量执行与对账
   prompts.py    14 行  system prompt（只写策略）
   config.py     12 行  常量
+  orchestrator.py      编排适配层（手写 / LangGraph）
   mcp_client.py        stdio JSON-RPC
 ```
 
